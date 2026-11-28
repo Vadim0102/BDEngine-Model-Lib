@@ -57,6 +57,22 @@ public abstract class ModelBehavior {
 	public void teleport(Pos position) {
 		// do nothing, fired before entity is teleported
 	}
+
+	public void teleportCompleted() {
+		// do nothing
+	}
+
+	public void tick() {
+		// do nothing
+	}
+
+	public void setDebugEntitiesVisible(DebugEntityType type, boolean visible) {
+		// Only multi-entity models have auxiliary entities.
+	}
+
+	public boolean areDebugEntitiesVisible(DebugEntityType type) {
+		return false;
+	}
 	
 	
 	

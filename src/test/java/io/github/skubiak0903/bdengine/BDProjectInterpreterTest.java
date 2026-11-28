@@ -5,6 +5,7 @@ import static io.github.skubiak0903.bdengine.utils.QuaternionAssert.assertEquals
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 
@@ -13,14 +14,80 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import io.github.skubiak0903.bdengine.entity.BDModelEntity;
 import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema;
 import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema.DisplayType;
+import io.github.skubiak0903.bdengine.entity.DebugEntityType;
 import net.minestom.server.coordinate.Vec;
 
 public class BDProjectInterpreterTest {
 	@Nested
     @DisplayName("Parsing single project")
     class SingleProjectTests {
+
+		@Test
+		@DisplayName("Retains supported display metadata and skips editor-only nodes")
+		void retainsMetadataAndSkipsEditorOnlyNodes() {
+			String json = """
+					[{"isCollection":true,"name":"Project","transforms":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+					"children":[
+					  {"isTextDisplay":true,"name":"Hello","objectName":"label","defaultTextState":{"text":"Hello","options":{"color":"#ff0000"}},
+					   "tag":{"custom":"preserved"},"transforms":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},
+					  {"isTextDisplay":true,"isSprite":true,"name":"","spriteState":{"atlas":"minecraft:gui","sprite":"minecraft:container/beacon/confirm"},
+					   "defaultTextureValue":{"type":"textureValue","value":"preserved"},
+					   "transforms":[1,0,0,1,0,1,0,0,0,0,1,0,0,0,0,1]},
+					  {"isHitbox":true,"name":"Collision","x":1,"y":2,"z":3,"s":1}
+					]}]
+					""";
+
+			List<BDModelEntitySchema> schemas = BDProjectInterpreter.getSchemaFromJson(json);
+
+			assertEquals(3, schemas.size());
+			assertEquals("Hello", schemas.getFirst().getDisplayContent());
+			assertEquals("label", schemas.getFirst().getObjectName());
+			assertEquals("preserved", schemas.getFirst().getSourceData()
+					.getAsJsonObject("tag").get("custom").getAsString());
+			assertEquals("minecraft:container/beacon/confirm", schemas.get(1).getDisplayContent());
+			assertEquals("preserved", schemas.get(1).getSourceData()
+					.getAsJsonObject("defaultTextureValue").get("value").getAsString());
+			assertEquals(DisplayType.HITBOX, schemas.get(2).getType());
+			assertNotNull(new BDModelEntity(schemas));
+		}
+
+		@Test
+		@DisplayName("Parses interaction, seat, particle, and marker nodes without display transforms")
+		void parsesGameplayNodes() {
+			String json = """
+					{"isCollection":true,"name":"Project","children":[
+					  {"isInteraction":true,"name":"Button","x":1,"y":2,"z":3,"width":2,"height":1,"oneTime":true,"activationButton":"left"},
+					  {"isInteraction":true,"name":"Seat","x":4,"y":0,"z":0,"width":1,"height":1,"seat":true,"allowDismount":false},
+					  {"isParticle":true,"name":"Fire","particle":"minecraft:flame","mode":"area","count":4,"speed":0.2,"x":5,"y":1,"z":0,"sx":2,"sy":2,"sz":2},
+					  {"isMarker":true,"name":"Target","tag":"target","x":6,"y":0,"z":0}
+					]}
+					""";
+
+			List<BDModelEntitySchema> schemas = BDProjectInterpreter.getSchemaFromJson(json);
+
+			assertEquals(4, schemas.size());
+			assertEquals(DisplayType.INTERACTION, schemas.get(0).getType());
+			assertEquals(1, schemas.get(0).getTransformation().getTranslationAsVec().x());
+			assertEquals(DisplayType.INTERACTION, schemas.get(1).getType());
+			assertTrue(schemas.get(1).getSourceData().get("seat").getAsBoolean());
+			assertFalse(schemas.get(1).getSourceData().get("allowDismount").getAsBoolean());
+			assertEquals(DisplayType.PARTICLE, schemas.get(2).getType());
+			assertEquals("minecraft:flame", schemas.get(2).getSourceData().get("particle").getAsString());
+			assertEquals(DisplayType.MARKER, schemas.get(3).getType());
+			assertEquals("target", schemas.get(3).getSourceData().get("tag").getAsString());
+			BDModelEntity model = new BDModelEntity(schemas);
+			assertNotNull(model);
+			assertFalse(model.areDebugEntitiesVisible(DebugEntityType.HITBOX));
+			assertFalse(model.areDebugEntitiesVisible(DebugEntityType.INTERACTION));
+			assertFalse(model.areDebugEntitiesVisible(DebugEntityType.SEAT));
+			assertFalse(model.areDebugEntitiesVisible(DebugEntityType.MARKER));
+			assertFalse(model.areDebugEntitiesVisible(DebugEntityType.ALL));
+			model.setDebugEntitiesVisible(DebugEntityType.HITBOX, true);
+			assertTrue(model.areDebugEntitiesVisible(DebugEntityType.HITBOX));
+		}
     	
         @Test
         @DisplayName("Should parse valid JSON with single project")

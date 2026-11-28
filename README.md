@@ -3,11 +3,35 @@
 
 A simple and lightweight library for **Minestom**. It allows for easy importing [BDEngine](https://bdengine.app/) models into Minecraft, without having to worry about incorrect interpolation or other quaternion magic.
 
-**Currently does NOT support Text Entities**  
-High priority, but if you need this right now – consider contributing!
+Text displays and BDEngine sprite objects are supported on Minestom 26.2.
 
 **Currently does NOT support BDEngine animations**
 But you can freely rotate/scale them by using model functions!
+
+Hitboxes, interaction areas, seats, particles, and markers are imported as
+gameplay objects: hitboxes use invisible Shulkers, interactions use native
+Interaction entities, seats use mountable invisible Item Displays, and markers
+use Marker entities. Particle emitters run once per second by default.
+The interval can be set with an `interval` field in ticks. Interaction clicks
+respect `activationButton` and `oneTime` and seats mount the clicking player.
+By default, pressing Shift dismounts from a seat. Set `"allowDismount": false`
+on a seat node or call `model.setSeatDismountAllowed(false)` to disable it.
+BDEngine nodes can use `activationButton: "left"`, `"right"`, or `"both"`.
+BDEngine command strings are preserved as node data and are not run as server
+commands.
+
+```java
+model.setInteractionHandler(interaction -> {
+    Player player = interaction.player();
+    String nodeName = interaction.name();
+    boolean leftClick = interaction.attack();
+    // Handle your game action here.
+});
+```
+
+The callback runs for both right-clicks and attacks. Use `interaction.data()` to
+read the original node fields, including commands and `oneTime`. The `hand`
+value is `null` for attacks.
 
 ---
 <br>
@@ -190,4 +214,28 @@ MinecraftServer.getCommandManager().register(new BDModelCMD());
 
 # Exporting model JSON
 
-After you create [BDEngine](https://bdengine.app/) model, you can save it as Project file, and pass it into [CyberChef](https://gchq.github.io/CyberChef/#recipe=From_Base64('A-Za-z0-9%2B/%3D',true,false)Gunzip()) with Base64 decoding and unzipping. This will produce raw model JSON that we can use when registering new model.
+After creating a model in [BDEngine](https://bdengine.app/), save it as a Project (`.bdengine`) file. The CLI converter extracts its PRJ2 JSON without discarding unknown fields, tags, names, UUIDs, or editor-only nodes:
+
+```shell
+gradlew.bat run --args="model.bdengine"
+```
+
+By default, this writes `model.json` next to the input. Pass a destination explicitly if needed:
+
+```shell
+gradlew.bat run --args="model.bdengine exported/model.json"
+```
+
+If the container has more than one project JSON, select the archive entry as a third argument:
+
+```shell
+gradlew.bat run --args="model.bdengine model.json projects/model.json"
+```
+
+The converter also accepts a plain BDEngine project JSON file as input. Run `gradlew.bat installDist` to create a CLI distribution with its runtime dependencies. The published library JAR is intentionally thin and does not bundle Minestom.
+
+## Local test server
+
+Run `gradlew.bat runTestServer` from the project directory to start a Minestom server on port `25565`. It registers `scene.json` (or a JSON path supplied as the first argument), creates a flat stone platform, spawns the scene at startup, and logs player joins and interaction clicks. Use `/model remove` to remove it and `/model reset` to respawn it at its initial position. Debug auxiliary entities with `/model debug hitbox toggle` (also supports `interaction`, `seat`, `marker`, or `all`; states `on`, `off`, and `toggle`). The server and its code are development-only and are not included in the published JAR.
+
+Debug volumes are rendered as translucent glass block displays at the entity's exact position and dimensions; the real hitbox remains invisible. Shulker hitboxes update their server collision dimensions and client `scale` attribute when the model is transformed.

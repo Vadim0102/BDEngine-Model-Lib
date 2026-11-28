@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.google.gson.Strictness;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
@@ -109,8 +110,23 @@ public class BDProjectInterpreter {
 	
 	private static List<BDModelEntitySchema> processNode(BDNode node, Transformation parentTransform) {
 		List<BDModelEntitySchema> schemas = new ArrayList<>();
-		
-		Transformation localTransform = extractTransformation(node.transforms);
+		if (node instanceof BDObject objectNode && !isSupportedNode(objectNode)) {
+			LOGGER.warn("Skipping unsupported BDEngine node '{}'. Its source JSON remains available in the project file.",
+					objectNode.name);
+			return schemas;
+		}
+
+		Transformation localTransform;
+		if (node.transforms != null) {
+			localTransform = extractTransformation(node.transforms);
+		} else if (node instanceof BDObject objectNode && isSupportedNode(objectNode)) {
+			localTransform = new Transformation(new Matrix4f().translation(
+					(float) number(objectNode.sourceData, "x", 0),
+					(float) number(objectNode.sourceData, "y", 0),
+					(float) number(objectNode.sourceData, "z", 0)));
+		} else {
+			localTransform = Transformation.identity();
+		}
 		Transformation currentTransform = parentTransform.compose(localTransform);
 	    
 	    switch (node) {
@@ -123,7 +139,6 @@ public class BDProjectInterpreter {
 		    	break;
 		    }
 			case BDObject objectNode: {
-			    
 				var schema = convertObjectToSchema(objectNode, currentTransform);
 				if (schema != null) schemas.add(schema);
 				
@@ -154,12 +169,33 @@ public class BDProjectInterpreter {
         String headTexture = node.tagHead != null ?
         		node.tagHead.Value : null;
         
+		JsonObject sourceData = node.sourceData != null ? node.sourceData.deepCopy() : new JsonObject();
+		if (node.isSprite && sourceData.has("spriteState")
+				&& sourceData.get("spriteState").isJsonObject()) {
+			JsonObject spriteState = sourceData.getAsJsonObject("spriteState");
+			if (spriteState.has("sprite")) {
+				nbt = spriteState.get("sprite").getAsString();
+			}
+		} else if (node.isTextDisplay) {
+			JsonObject textState = sourceData.has("defaultTextState")
+					&& sourceData.get("defaultTextState").isJsonObject()
+					? sourceData.getAsJsonObject("defaultTextState") : null;
+			if (textState != null && textState.has("text") && textState.get("text").isJsonPrimitive()) {
+				nbt = textState.get("text").getAsString();
+			} else if (node.name != null) {
+				nbt = node.name;
+			}
+		}
         
         // Type
         List<DisplayType> matches = new ArrayList<>();
         if (node.isBlockDisplay) matches.add(DisplayType.BLOCK);
         if (node.isItemDisplay)  matches.add(DisplayType.ITEM);
         if (node.isTextDisplay)  matches.add(DisplayType.TEXT);
+		if (node.isInteraction)  matches.add(DisplayType.INTERACTION);
+		if (node.isHitbox)       matches.add(DisplayType.HITBOX);
+		if (node.isMarker)       matches.add(DisplayType.MARKER);
+		if (node.isParticle)     matches.add(DisplayType.PARTICLE);
 
         if (matches.size() != 1) {
             throw new InterpretationException("Error in node '" + node.name + "': Found " + matches.size() + " types " + matches + ", but exactly 1 is required.");
@@ -173,8 +209,18 @@ public class BDProjectInterpreter {
         		type, 
         		transformation,
         		brightnessBlock, brightnessSky, width, height,
-        		node.name, headTexture);
+				node.isTextDisplay ? nbt : node.name, headTexture, node.objectName, sourceData);
   	}
+
+	private static boolean isSupportedNode(BDObject node) {
+		return node.isBlockDisplay || node.isItemDisplay || node.isTextDisplay
+				|| node.isInteraction || node.isHitbox || node.isMarker || node.isParticle;
+	}
+
+	private static double number(JsonObject json, String key, double defaultValue) {
+		return json != null && json.has(key) && json.get(key).isJsonPrimitive()
+				? json.get(key).getAsDouble() : defaultValue;
+	}
 	
 	
 	

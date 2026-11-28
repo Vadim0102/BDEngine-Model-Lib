@@ -14,11 +14,14 @@ public class BDNodeAdapter implements JsonDeserializer<BDNode> {
     public BDNode deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws JsonParseException {
         JsonObject jsonObject = json.getAsJsonObject();
 
+        BDNode node;
         if (jsonObject.has("isCollection") && jsonObject.get("isCollection").getAsBoolean()) {
-            return context.deserialize(json, BDProject.class);
+            node = context.deserialize(json, BDProject.class);
         } else {
-            return context.deserialize(json, BDObject.class);
+            node = context.deserialize(json, BDObject.class);
         }
+        node.sourceData = jsonObject.deepCopy();
+        return node;
     }
     
 }

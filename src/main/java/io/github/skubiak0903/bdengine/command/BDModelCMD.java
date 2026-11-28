@@ -1,12 +1,14 @@
 package io.github.skubiak0903.bdengine.command;
 
 import java.util.Collection;
+import java.util.function.Consumer;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import io.github.skubiak0903.bdengine.BDModelRegistry;
 import io.github.skubiak0903.bdengine.entity.BDBaseModelEntity;
+import io.github.skubiak0903.bdengine.entity.DebugEntityType;
 import io.github.skubiak0903.bdengine.entity.BDModelEntity;
 import io.github.skubiak0903.bdengine.utils.VecUtils;
 import net.kyori.adventure.text.Component;
@@ -26,6 +28,7 @@ import net.minestom.server.entity.EntityType;
 import net.minestom.server.entity.Player;
 import net.minestom.server.entity.metadata.display.BlockDisplayMeta;
 import net.minestom.server.instance.block.Block;
+import net.minestom.server.instance.Instance;
 import net.minestom.server.timer.TaskSchedule;
 
 public class BDModelCMD extends Command {
@@ -35,6 +38,38 @@ public class BDModelCMD extends Command {
 	public static Entity pivotEntity = null;
 	public static float pivotScale = 1;
 	public static long pivotRemoveTime = 0;
+	private static volatile Consumer<BDModelEntity> spawnHandler = model -> {};
+	private static volatile String lastModelIdentifier;
+	private static volatile Instance lastModelInstance;
+	private static volatile Pos lastModelSpawnPosition;
+
+	public static void setSpawnHandler(Consumer<BDModelEntity> handler) {
+		spawnHandler = handler == null ? model -> {} : handler;
+	}
+
+	public static BDModelEntity spawnModel(String identifier, Instance instance, Pos position) {
+		BDModelEntity model = BDModelRegistry.get(identifier);
+		if (model == null) throw new IllegalArgumentException("Unknown registered model: " + identifier);
+		model.setInteractionHandler(interaction -> {});
+		spawnHandler.accept(model);
+		lastModelEntity = model;
+		lastModelIdentifier = identifier;
+		lastModelInstance = instance;
+		lastModelSpawnPosition = position;
+		model.setInstance(instance, position);
+		return model;
+	}
+
+	private static void removeCurrentModel() {
+		if (lastModelEntity != null) {
+			lastModelEntity.remove();
+			lastModelEntity = null;
+		}
+		if (pivotEntity != null) {
+			pivotEntity.remove();
+			pivotEntity = null;
+		}
+	}
 	
 	// shared arguments
 	private static final ArgumentFloat X_ARG = ArgumentType.Float("x");
@@ -57,6 +92,9 @@ public class BDModelCMD extends Command {
         
 		addSubcommands(
 				new SpawnSubCommand(),
+				new RemoveSubCommand(),
+				new ResetSubCommand(),
+				new DebugVisibilitySubCommand(),
 				new SetViewSubCommand(),
 				new TeleportSubCommand(),
 				new TranslateSubCommand(),
@@ -133,14 +171,112 @@ public class BDModelCMD extends Command {
 	    			return;
 	    		}
 	            
-	    		model.setInstance(player.getInstance(), player.getPosition().withView(0, 0));
-	    		
-	    		lastModelEntity = model;
+				spawnModel(ident, player.getInstance(), player.getPosition().withView(0, 0));
 				Component msg = Component.text("%s model has been spawned.".formatted(ident), NamedTextColor.GREEN);
 	            sender.sendMessage(msg);
 			}, identArg);
 		}
     }
+
+	private abstract static class LifecycleSubCommand extends Command {
+		LifecycleSubCommand(String name, String usage) {
+			super(name);
+			setDefaultExecutor((sender, _) -> sender.sendMessage(
+					Component.text("Correct usage: /%s %s %s".formatted(COMMAND_NAME, name, usage), NamedTextColor.RED)));
+		}
+
+		void addPlayerSyntax(CommandExecutor executor) {
+			addSyntax((sender, context) -> {
+				if (!(sender instanceof Player)) {
+					sender.sendMessage(Component.text("Only players can use this command.", NamedTextColor.RED));
+					return;
+				}
+				executor.apply(sender, context);
+			});
+		}
+	}
+
+	private static class RemoveSubCommand extends LifecycleSubCommand {
+		RemoveSubCommand() {
+			super("remove", "");
+			addPlayerSyntax((sender, _) -> {
+				if (lastModelEntity == null) {
+					sender.sendMessage(Component.text("No model is currently spawned.", NamedTextColor.GRAY));
+					return;
+				}
+				removeCurrentModel();
+				sender.sendMessage(Component.text("Model removed.", NamedTextColor.GREEN));
+			});
+		}
+	}
+
+	private static class ResetSubCommand extends LifecycleSubCommand {
+		ResetSubCommand() {
+			super("reset", "");
+			addPlayerSyntax((sender, _) -> {
+				if (lastModelIdentifier == null || lastModelInstance == null || lastModelSpawnPosition == null) {
+					sender.sendMessage(Component.text("No model is available to reset.", NamedTextColor.GRAY));
+					return;
+				}
+				String identifier = lastModelIdentifier;
+				Instance instance = lastModelInstance;
+				Pos position = lastModelSpawnPosition;
+				removeCurrentModel();
+				spawnModel(identifier, instance, position);
+				sender.sendMessage(Component.text("Model '%s' reset.".formatted(identifier), NamedTextColor.GREEN));
+			});
+		}
+	}
+
+	private static class DebugVisibilitySubCommand extends ModelSub {
+		DebugVisibilitySubCommand() {
+			super("debug", "<type> [on|off|toggle]");
+			var typeArg = ArgumentType.String("type");
+			typeArg.setSuggestionCallback((_, _, suggestion) -> {
+				for (String type : new String[] {"hitbox", "interaction", "seat", "marker", "all"}) {
+					suggestion.addEntry(new SuggestionEntry(type));
+				}
+			});
+			var stateArg = ArgumentType.String("state").setDefaultValue("toggle");
+			stateArg.setSuggestionCallback((_, _, suggestion) -> {
+				for (String state : new String[] {"on", "off", "toggle"}) {
+					suggestion.addEntry(new SuggestionEntry(state));
+				}
+			});
+			addSyntax((sender, context) -> {
+				DebugEntityType type;
+				try {
+					type = switch (context.get(typeArg).toLowerCase()) {
+						case "hitbox", "hitboxes" -> DebugEntityType.HITBOX;
+						case "interaction", "interactions" -> DebugEntityType.INTERACTION;
+						case "seat", "seats" -> DebugEntityType.SEAT;
+						case "marker", "markers" -> DebugEntityType.MARKER;
+						case "all" -> DebugEntityType.ALL;
+						default -> throw new IllegalArgumentException();
+					};
+				} catch (IllegalArgumentException exception) {
+					sender.sendMessage(Component.text("Type must be hitbox, interaction, seat, marker, or all.", NamedTextColor.RED));
+					return;
+				}
+				String state = context.get(stateArg).toLowerCase();
+				boolean visible = switch (state) {
+					case "on", "true", "show" -> true;
+					case "off", "false", "hide" -> false;
+					case "toggle" -> !lastModelEntity.areDebugEntitiesVisible(type);
+					default -> {
+						sender.sendMessage(Component.text("State must be on, off, or toggle.", NamedTextColor.RED));
+						yield lastModelEntity.areDebugEntitiesVisible(type);
+					}
+				};
+				if (!state.equals("on") && !state.equals("true") && !state.equals("show")
+						&& !state.equals("off") && !state.equals("false") && !state.equals("hide")
+						&& !state.equals("toggle")) return;
+				lastModelEntity.setDebugEntitiesVisible(type, visible);
+				sender.sendMessage(Component.text("%s debug entities are now %s."
+						.formatted(type.name().toLowerCase(), visible ? "visible" : "hidden"), NamedTextColor.GREEN));
+			}, typeArg, stateArg);
+		}
+	}
     
 	private static class SetViewSubCommand extends ModelSub {
 		public SetViewSubCommand() {

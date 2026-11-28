@@ -2,6 +2,7 @@ package io.github.skubiak0903.bdengine.entity;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
@@ -19,6 +20,8 @@ public class BDModelEntity extends BDBaseModelEntity {
 	public static final float SLERP_ANGLE = 22.5f;
 	
     private final ModelBehavior behavior;
+    private volatile Consumer<BDModelInteraction> interactionHandler = interaction -> {};
+    private volatile boolean seatDismountAllowed = true;
 	
 	
 	public BDModelEntity(BDModelEntitySchema schema) {
@@ -34,12 +37,19 @@ public class BDModelEntity extends BDBaseModelEntity {
 	}
 	
 	public BDModelEntity(List<BDModelEntitySchema> schemas, Vec initialScale, Vec initialTranslation) {
-		EntityType type = schemas.size() > 1 ? EntityType.BLOCK_DISPLAY : schemas.get(0).getType().getEntityType();
+		boolean multiPart = schemas.size() > 1 || !isDisplay(schemas.getFirst().getType());
+		EntityType type = multiPart ? EntityType.BLOCK_DISPLAY : schemas.getFirst().getType().getEntityType();
 		super(type);
 		
-		this.behavior = schemas.size() > 1 ? 
+		this.behavior = multiPart ?
 				new MultiEntityModelBehavior(this, schemas, initialScale, initialTranslation) :
 				new SingleEntityModelBehavior(this, schemas.get(0), initialScale, initialTranslation);
+	}
+
+	private static boolean isDisplay(BDModelEntitySchema.DisplayType type) {
+		return type == BDModelEntitySchema.DisplayType.BLOCK
+				|| type == BDModelEntitySchema.DisplayType.ITEM
+				|| type == BDModelEntitySchema.DisplayType.TEXT;
 	}
 	
 	
@@ -50,9 +60,13 @@ public class BDModelEntity extends BDBaseModelEntity {
 	@Override
 	public CompletableFuture<Void> setInstance(Instance instance, Pos spawnPosition) {
 		var future = super.setInstance(instance, spawnPosition);
-		return future.thenAccept((_) -> {
-			behavior.setInstance(instance, spawnPosition);
-		});
+		return future.thenCompose((_) -> behavior.setInstance(instance, spawnPosition));
+	}
+
+	@Override
+	public void tick(long time) {
+		behavior.tick();
+		super.tick(time);
 	}
 	
 	@Override
@@ -63,15 +77,16 @@ public class BDModelEntity extends BDBaseModelEntity {
 	
 	@Override
 	public void setView(float yaw, float pitch, float headRotation) {
-		behavior.setView(yaw, pitch);
 		super.setView(yaw, pitch, headRotation);
+		behavior.setView(yaw, pitch);
 	}
 	
 	@Override
 	public CompletableFuture<Void> teleport(Pos position, Vec velocity, long @Nullable [] chunks, int flags,
 			boolean shouldConfirm) {
 		behavior.teleport(position);
-		return super.teleport(position, velocity, chunks, flags, shouldConfirm);
+		return super.teleport(position, velocity, chunks, flags, shouldConfirm)
+				.thenRun(behavior::teleportCompleted);
 	}
 	
 	
@@ -94,6 +109,34 @@ public class BDModelEntity extends BDBaseModelEntity {
 
 	public Vector3f getPivotPoint() {
 		return behavior.pivotPoint;
+	}
+
+	/**
+	 * Installs a callback for clicks on BDEngine interaction nodes.
+	 * The callback runs for both right-clicks and attacks; the event identifies which occurred.
+	 */
+	public void setInteractionHandler(Consumer<BDModelInteraction> handler) {
+		this.interactionHandler = java.util.Objects.requireNonNull(handler, "handler");
+	}
+
+	public void setSeatDismountAllowed(boolean allowed) {
+		this.seatDismountAllowed = allowed;
+	}
+
+	public boolean isSeatDismountAllowed() {
+		return seatDismountAllowed;
+	}
+
+	public void setDebugEntitiesVisible(DebugEntityType type, boolean visible) {
+		behavior.setDebugEntitiesVisible(java.util.Objects.requireNonNull(type, "type"), visible);
+	}
+
+	public boolean areDebugEntitiesVisible(DebugEntityType type) {
+		return behavior.areDebugEntitiesVisible(java.util.Objects.requireNonNull(type, "type"));
+	}
+
+	void handleInteraction(BDModelInteraction interaction) {
+		interactionHandler.accept(interaction);
 	}
 
 	public int getGlobalPosRotDuration() {

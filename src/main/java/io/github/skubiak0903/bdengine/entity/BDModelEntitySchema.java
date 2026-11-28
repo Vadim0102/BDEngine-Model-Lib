@@ -1,6 +1,7 @@
 package io.github.skubiak0903.bdengine.entity;
 
 import io.github.skubiak0903.bdengine.math.Transformation;
+import com.google.gson.JsonObject;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minestom.server.entity.EntityType;
@@ -25,6 +26,8 @@ public class BDModelEntitySchema {
 	
 	private final String displayContent; // can be block/item/text
 	private final String headTexture;	// can be null
+	private final String objectName;
+	private final JsonObject sourceData;
 	
 	
 	/*public Transformation getTransformation() {
@@ -41,7 +44,11 @@ public class BDModelEntitySchema {
 	public enum DisplayType {
 		ITEM  (EntityType.ITEM_DISPLAY),
 		BLOCK (EntityType.BLOCK_DISPLAY),
-		TEXT  (EntityType.TEXT_DISPLAY);
+		TEXT  (EntityType.TEXT_DISPLAY),
+		INTERACTION (EntityType.INTERACTION),
+		HITBOX (EntityType.SHULKER),
+		MARKER (EntityType.MARKER),
+		PARTICLE (null);
 		
 		private final EntityType entityType;
 	}
