@@ -37,6 +37,14 @@ public class BDModelEntity extends BDBaseModelEntity {
 	}
 	
 	public BDModelEntity(List<BDModelEntitySchema> schemas, Vec initialScale, Vec initialTranslation) {
+		java.util.Objects.requireNonNull(schemas, "schemas");
+		if (schemas.isEmpty()) throw new IllegalArgumentException("schemas cannot be empty");
+		for (BDModelEntitySchema schema : schemas) {
+			if (schema == null) throw new IllegalArgumentException("schemas cannot contain null entries");
+		}
+		java.util.Objects.requireNonNull(initialScale, "initialScale");
+		java.util.Objects.requireNonNull(initialTranslation, "initialTranslation");
+
 		boolean multiPart = schemas.size() > 1 || !isDisplay(schemas.getFirst().getType());
 		EntityType type = multiPart ? EntityType.BLOCK_DISPLAY : schemas.getFirst().getType().getEntityType();
 		super(type);

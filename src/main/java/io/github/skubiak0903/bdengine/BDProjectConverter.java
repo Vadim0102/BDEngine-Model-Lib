@@ -52,6 +52,8 @@ public final class BDProjectConverter {
 	}
 
 	public static void convert(Path input, Path output, String projectEntry) throws IOException {
+		java.util.Objects.requireNonNull(input, "input");
+		java.util.Objects.requireNonNull(output, "output");
 		byte[] source = Files.readAllBytes(input);
 		byte[] json;
 		if (startsWith(source, new byte[] { 0x1f, (byte) 0x8b })) {
@@ -100,7 +102,7 @@ public final class BDProjectConverter {
 		}
 		int version = Byte.toUnsignedInt(buffer.get());
 		long fileCount = Integer.toUnsignedLong(buffer.getInt());
-		if (fileCount > buffer.remaining() / 6L) {
+		if (fileCount > Integer.MAX_VALUE || fileCount > buffer.remaining() / 6L) {
 			throw new IOException("Invalid PRJ2 file count: " + fileCount);
 		}
 

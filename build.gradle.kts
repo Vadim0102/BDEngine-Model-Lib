@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.github.Skubiak0903"
-version = "0.2.0"
+version = "0.2.1"
 
 dependencies {
     implementation("net.minestom:minestom:2026.10.07-26.2")
@@ -36,6 +36,10 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)
     }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.add("-Xlint:deprecation")
 }
 
 application {

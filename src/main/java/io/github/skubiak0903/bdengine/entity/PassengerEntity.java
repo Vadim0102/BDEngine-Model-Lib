@@ -119,12 +119,13 @@ public class PassengerEntity extends BDBaseModelEntity {
 					tag.isJsonPrimitive() ? tag.getAsString() : tag.toString());
 		}
 		if (schema.getObjectName() != null && !schema.getObjectName().isBlank()) {
-			entity.setCustomName(Component.text(schema.getObjectName()));
+			entity.set(DataComponents.CUSTOM_NAME, Component.text(schema.getObjectName()));
 		} else if (schema.getType() != BDModelEntitySchema.DisplayType.BLOCK
 				&& schema.getType() != BDModelEntitySchema.DisplayType.ITEM
 				&& schema.getType() != BDModelEntitySchema.DisplayType.TEXT
 				&& schema.getSourceData().has("name")) {
-			entity.setCustomName(Component.text(schema.getSourceData().get("name").getAsString()));
+			entity.set(DataComponents.CUSTOM_NAME,
+					Component.text(schema.getSourceData().get("name").getAsString()));
 		}
 	}
 	

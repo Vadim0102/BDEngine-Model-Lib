@@ -92,6 +92,21 @@ public class BDModelRegistryTest {
             assertThrows(IllegalArgumentException.class, 
                 () -> BDModelRegistry.register("test", (List<BDModelEntitySchema>) null));
         }
+
+        @Test
+        @DisplayName("Should throw for empty schema")
+        void shouldThrowForEmptySchema() {
+            assertThrows(IllegalArgumentException.class,
+                () -> BDModelRegistry.register("test", List.of()));
+        }
+
+        @Test
+        @DisplayName("Should throw for schema containing null entries")
+        void shouldThrowForNullSchemaEntries() {
+            assertThrows(IllegalArgumentException.class,
+                () -> BDModelRegistry.register("test", java.util.Arrays.asList(
+                    new BDModelEntitySchema[]{null})));
+        }
     }
     
     @Nested
@@ -354,6 +369,13 @@ public class BDModelRegistryTest {
     @Nested
     @DisplayName("Edge case tests")
     class EdgeCaseTests {
+
+        @Test
+        @DisplayName("Should reject model construction with an empty schema")
+        void shouldRejectEmptyModelSchema() {
+            assertThrows(IllegalArgumentException.class,
+                () -> new BDModelEntity(List.of()));
+        }
         
         @Test
         @DisplayName("Should handle empty registry")

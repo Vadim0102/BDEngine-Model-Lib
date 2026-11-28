@@ -42,7 +42,7 @@ public class BDProjectInterpreter {
 	
 	
 	/**
-	 * Parses BDEngine JSON and creates a {@link REMOVE_BDModelEntity}.
+	 * Parses BDEngine JSON and creates a {@link BDModelEntity}.
 	 * Supports both single project and array of projects, but only first element will be processed.
 	 * 
 	 * @param jsonStr BDEngine model JSON string
@@ -218,15 +218,20 @@ public class BDProjectInterpreter {
 	}
 
 	private static double number(JsonObject json, String key, double defaultValue) {
-		return json != null && json.has(key) && json.get(key).isJsonPrimitive()
-				? json.get(key).getAsDouble() : defaultValue;
+		if (json == null || !json.has(key) || !json.get(key).isJsonPrimitive()) return defaultValue;
+		try {
+			return json.get(key).getAsDouble();
+		} catch (RuntimeException exception) {
+			LOGGER.warn("Ignoring invalid numeric field '{}' in BDEngine node", key);
+			return defaultValue;
+		}
 	}
 	
 	
 	
 	
 	private static String getNbtValue(String input, String key, String def) {
-        Pattern pattern = Pattern.compile(key + ":([0-9.]+)");
+        Pattern pattern = Pattern.compile(Pattern.quote(key) + ":([-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?)");
         Matcher matcher = pattern.matcher(input);
         if (matcher.find()) {
             return matcher.group(1);
