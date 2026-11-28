@@ -1,7 +1,11 @@
 # BDEngine Model Lib
-[![](https://jitpack.io/v/Skubiak0903/BDEngine-Model-Lib.svg)](https://jitpack.io/#Skubiak0903/BDEngine-Model-Lib)
+[Upstream JitPack release](https://jitpack.io/#Skubiak0903/BDEngine-Model-Lib): [![](https://jitpack.io/v/Skubiak0903/BDEngine-Model-Lib.svg)](https://jitpack.io/#Skubiak0903/BDEngine-Model-Lib)
 
 A simple and lightweight library for **Minestom**. It allows for easy importing [BDEngine](https://bdengine.app/) models into Minecraft, without having to worry about incorrect interpolation or other quaternion magic.
+
+This repository is a developing fork of [Skubiak0903/BDEngine-Model-Lib](https://github.com/Skubiak0903/BDEngine-Model-Lib), maintained separately and targeting Minestom 26.2. The release badge above tracks the upstream project; check this fork's build instructions before relying on upstream release coordinates.
+
+For detailed runtime node support, conversion behavior, and development commands, see [BDEngine model import](docs/model-import.md) and [Development](docs/development.md).
 
 Text displays and BDEngine sprite objects are supported on Minestom 26.2.
 
@@ -44,7 +48,7 @@ To get model JSON see [Exporting model JSON](#exporting-model-json).
 
 ## Registering model
 
-By using ModelRegistry you can easily import big models from BDEngine into Minecraft.
+By using `BDModelRegistry` you can easily import big models from BDEngine into Minecraft.
 
 ```java
 String modelJson = """

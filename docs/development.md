@@ -1,0 +1,38 @@
+# Development
+
+## Build and tests
+
+The project uses the Gradle wrapper, Java 25, Minestom `2026.10.07-26.2`, and JUnit 5. On Windows PowerShell:
+
+```powershell
+.\gradlew.bat test
+.\gradlew.bat compileJava compileDevJava
+.\gradlew.bat test --tests "io.github.skubiak0903.bdengine.BDProjectConverterTest"
+.\gradlew.bat test --tests "io.github.skubiak0903.bdengine.BDProjectConverterTest.convertsPrj2AndKeepsUnknownModelData"
+```
+
+`--tests` accepts a fully qualified test class or a test method selector. There is no dedicated lint task configured in the Gradle build.
+
+## Local Minestom server
+
+Run `.\gradlew.bat runTestServer` to start the development server on `0.0.0.0:25565`. It loads `scene.json` by default; pass a JSON path with `--args="path/to/scene.json"` to select another scene.
+
+The server creates a flat stone platform and spawns the scene at a fixed initial position. `/model remove` removes it, `/model reset` respawns it, and `/model debug hitbox toggle` toggles hitbox debug displays. Debug types include `hitbox`, `interaction`, `seat`, `marker`, and `all`; `on`, `off`, and `toggle` are supported states.
+
+`TestServer` and the `dev` source set are development-only. They are not included in the published library JAR.
+
+## Runtime structure
+
+- The converter and runtime importer are separate paths: conversion preserves the source JSON, while interpretation selects supported nodes and builds runtime schemas.
+- `BDModelEntity` delegates to a single-entity behavior for one display and a multi-entity behavior for composite or gameplay models.
+- In multi-entity models, display passengers, auxiliary gameplay entities, anchors, and debug displays have distinct roles. Spawn placement, attachment, tick updates, transformation, and teleport completion all affect their lifecycle.
+- The datapack in `datapacks` is a reference for how BDEngine gameplay objects are represented in Minecraft. Compare entity relationships and source data, not only visual/debug positions.
+
+When investigating a placement or lifecycle issue, compare initial `setInstance` placement with later tick/attachment updates and teleport completion. Verify the actual gameplay entity and its anchor separately from the debug display.
+
+## Relevant tests
+
+- `BDProjectInterpreterTest`: node mapping, source data retention, matrix transforms, and gameplay-node parsing.
+- `BDProjectConverterTest`: PRJ2 decoding, archive entry selection, and preservation of unknown project fields.
+- `BDModelRegistryTest`: model registration and concurrent access.
+- `VecUtilsTest`: vector conversion helpers.
