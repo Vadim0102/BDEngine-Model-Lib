@@ -164,6 +164,27 @@ https://github.com/user-attachments/assets/f1aaa988-b61e-4b6c-93ea-50d5d1f2cda8
 
 <br>
 
+## Display culling
+
+To reduce client-side culling of large models, the library calculates display
+entity `width` and `height` from the display parts' transforms when the model is
+created. The calculation includes the model's initial scale and translation and
+adds a one-block margin. Width is centered on the model's root position, while
+height extends upward from it. Display `view_range` defaults to `1`.
+
+If you change the model's scale or position after creation, or if parts extend
+below the root, adjust the dimensions manually. These settings apply to the
+root and every display part; zero is allowed:
+
+```java
+model.setDisplayDimensions(12, 10);
+model.setDisplayViewRange(1);
+```
+
+---
+
+<br>
+
 ## Pivot point
 
 Changes the pivot point location used in rotation. By changing it, you can set the point around which the model rotates.

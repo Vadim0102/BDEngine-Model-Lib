@@ -25,7 +25,7 @@ The server creates a flat stone platform and spawns the scene at a fixed initial
 
 - The converter and runtime importer are separate paths: conversion preserves the source JSON, while interpretation selects supported nodes and builds runtime schemas.
 - `BDModelEntity` delegates to a single-entity behavior for one display and a multi-entity behavior for composite or gameplay models.
-- In multi-entity models, display passengers, auxiliary gameplay entities, anchors, and debug displays have distinct roles. Spawn placement, attachment, tick updates, transformation, and teleport completion all affect their lifecycle.
+- In multi-entity models, display passengers, auxiliary gameplay entities, anchors, and debug displays have distinct roles. Auxiliary passengers are attached after all parts finish spawning, then kept aligned during ticks and teleports. Passenger links are also synchronized once both entities are visible to a player, since their automatic tracking can expose them in either order.
 - The datapack in `datapacks` is a reference for how BDEngine gameplay objects are represented in Minecraft. Compare entity relationships and source data, not only visual/debug positions.
 
 When investigating a placement or lifecycle issue, compare initial `setInstance` placement with later tick/attachment updates and teleport completion. Verify the actual gameplay entity and its anchor separately from the debug display.

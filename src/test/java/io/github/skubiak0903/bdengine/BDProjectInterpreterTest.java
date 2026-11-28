@@ -18,7 +18,10 @@ import io.github.skubiak0903.bdengine.entity.BDModelEntity;
 import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema;
 import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema.DisplayType;
 import io.github.skubiak0903.bdengine.entity.DebugEntityType;
+import io.github.skubiak0903.bdengine.entity.PassengerEntity;
 import net.minestom.server.coordinate.Vec;
+import net.minestom.server.entity.metadata.display.AbstractDisplayMeta;
+import net.minestom.server.entity.metadata.display.TextDisplayMeta;
 
 public class BDProjectInterpreterTest {
 	@Nested
@@ -52,6 +55,64 @@ public class BDProjectInterpreterTest {
 					.getAsJsonObject("defaultTextureValue").get("value").getAsString());
 			assertEquals(DisplayType.HITBOX, schemas.get(2).getType());
 			assertNotNull(new BDModelEntity(schemas));
+		}
+
+		@Test
+		@DisplayName("Matches exported sprite transforms, including rotated sprites")
+		void matchesExportedSpriteTransforms() {
+			String json = """
+					{"isCollection":true,"children":[
+					  {"isTextDisplay":true,"isSprite":true,
+					   "spriteState":{"atlas":"minecraft:gui","sprite":"minecraft:container/beacon/confirm"},
+					   "transforms":[1,0,0,2.5,0,1,0,0.5,0,0,1,0,0,0,0,1]},
+					  {"isTextDisplay":true,"isSprite":true,
+					   "spriteState":{"atlas":"minecraft:blocks","sprite":"minecraft:block/water_still"},
+					   "transforms":[1,0,0,3.5,0,0,1,0.0625,0,-1,0,-5.5,0,0,0,1]}
+					]}
+					""";
+
+			List<BDModelEntitySchema> schemas = BDProjectInterpreter.getSchemaFromJson(json);
+
+			assertEquals(new Vec(5, 5, 5), schemas.get(0).getTransformation().getScaleAsVec());
+			assertEquals(new Vec(2.375, -0.25, 0), schemas.get(0).getTransformation().getTranslationAsVec());
+			assertEquals(new Vec(5, 5, 5), schemas.get(1).getTransformation().getScaleAsVec());
+			assertEquals(new Vec(3.375, 0.0625, -4.75), schemas.get(1).getTransformation().getTranslationAsVec());
+
+			PassengerEntity sprite = PassengerEntity.createPassengerEntity(schemas.getFirst(), Vec.ONE, Vec.ZERO);
+			TextDisplayMeta spriteMeta = (TextDisplayMeta) sprite.getEntityMeta();
+			assertEquals(8, spriteMeta.getLineWidth());
+			assertEquals(0, spriteMeta.getBackgroundColor());
+			assertFalse(spriteMeta.isUseDefaultBackground());
+			assertEquals((byte) 255, spriteMeta.getTextOpacity());
+		}
+
+		@Test
+		@DisplayName("Calculates display culling bounds and allows manual overrides")
+		void calculatesDisplayCullingBounds() {
+			String json = """
+					{"isCollection":true,"children":[
+					  {"isBlockDisplay":true,"name":"minecraft:stone",
+					   "nbt":"minecraft:stone",
+					   "transforms":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},
+					  {"isBlockDisplay":true,"name":"minecraft:stone",
+					   "nbt":"minecraft:stone",
+					   "transforms":[1,0,0,10,0,1,0,4,0,0,1,0,0,0,0,1]}]}
+					""";
+			List<BDModelEntitySchema> schemas = BDProjectInterpreter.getSchemaFromJson(json);
+			BDModelEntity model = new BDModelEntity(schemas);
+			PassengerEntity display = PassengerEntity.createPassengerEntity(schemas.getFirst(), Vec.ONE, Vec.ZERO);
+
+			assertEquals(1.0f, ((AbstractDisplayMeta) model.getEntityMeta()).getViewRange());
+			assertEquals(1.0f, ((AbstractDisplayMeta) display.getEntityMeta()).getViewRange());
+			assertEquals(23.0f, ((AbstractDisplayMeta) model.getEntityMeta()).getWidth());
+			assertEquals(5.5f, ((AbstractDisplayMeta) model.getEntityMeta()).getHeight());
+
+			model.setDisplayDimensions(0, 0.5f);
+			model.setDisplayViewRange(2.5f);
+
+			assertEquals(0.0f, ((AbstractDisplayMeta) model.getEntityMeta()).getWidth());
+			assertEquals(0.5f, ((AbstractDisplayMeta) model.getEntityMeta()).getHeight());
+			assertEquals(2.5f, ((AbstractDisplayMeta) model.getEntityMeta()).getViewRange());
 		}
 
 		@Test

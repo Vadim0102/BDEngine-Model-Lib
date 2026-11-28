@@ -1,8 +1,12 @@
 package io.github.skubiak0903.bdengine.entity;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
@@ -18,10 +22,12 @@ import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
 import net.minestom.server.entity.Player;
 import net.minestom.server.entity.EntityType;
+import net.minestom.server.entity.metadata.display.AbstractDisplayMeta;
 import net.minestom.server.entity.metadata.display.BlockDisplayMeta;
 import net.minestom.server.instance.Instance;
 import net.minestom.server.instance.block.Block;
 import net.minestom.server.network.packet.server.play.ParticlePacket;
+import net.minestom.server.network.packet.server.play.SetPassengersPacket;
 import net.minestom.server.particle.Particle;
 import net.kyori.adventure.key.Key;
 import net.minestom.server.coordinate.Point;
@@ -38,8 +44,11 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	private final java.util.IdentityHashMap<PassengerEntity, Vec> debugDisplaySizes = new java.util.IdentityHashMap<>();
 	private final java.util.IdentityHashMap<PassengerEntity, Boolean> debugDisplayStates = new java.util.IdentityHashMap<>();
 	private final java.util.IdentityHashMap<PassengerEntity, PassengerEntity> passengerAnchors = new java.util.IdentityHashMap<>();
+	private final Map<PassengerEntity, Set<Player>> synchronizedPassengerViewers =
+			Collections.synchronizedMap(new IdentityHashMap<>());
 	
 	private final BDBaseModelEntity entity;
+	private volatile boolean auxiliaryPartsSpawned;
 	
 	
 	public MultiEntityModelBehavior(BDBaseModelEntity entity, List<BDModelEntitySchema> entitySchemas) {
@@ -102,6 +111,8 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 
 	@Override
 	public CompletableFuture<Void> setInstance(Instance instance, Pos spawnPosition) {
+		auxiliaryPartsSpawned = false;
+		synchronizedPassengerViewers.clear();
 		List<CompletableFuture<Void>> futures = new ArrayList<>();
 		for (BDBaseModelEntity passenger : waitingPassengersList) {
 			CompletableFuture<Void> future;
@@ -129,7 +140,8 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 			}
 			futures.add(future);
 		}
-		return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new));
+		return CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+				.thenRun(() -> auxiliaryPartsSpawned = true);
 	}
 
 	@Override
@@ -143,6 +155,15 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 		while ((passenger = pendingDisplayPassengers.poll()) != null) {
 			entity.addPassenger(passenger);
 		}
+		attachAuxiliaryPassengers();
+		for (BDModelEntitySchema emitter : particleEmitters) {
+			int interval = Math.max(1, intValue(emitter.getSourceData(), "interval", 20));
+			if (entity.getAliveTicks() % interval == 0) emitParticles(emitter);
+		}
+	}
+
+	private void attachAuxiliaryPassengers() {
+		if (!auxiliaryPartsSpawned || !entity.isActive()) return;
 		updateAttachmentAnchorPositions();
 		for (var entry : passengerAnchors.entrySet()) {
 			PassengerEntity auxiliaryPassenger = entry.getKey();
@@ -152,10 +173,33 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 			}
 		}
 		updateAuxiliaryParts();
-		for (BDModelEntitySchema emitter : particleEmitters) {
-			int interval = Math.max(1, intValue(emitter.getSourceData(), "interval", 20));
-			if (entity.getAliveTicks() % interval == 0) emitParticles(emitter);
+		for (var entry : passengerAnchors.entrySet()) {
+			PassengerEntity auxiliaryPassenger = entry.getKey();
+			PassengerEntity anchor = entry.getValue();
+			if (auxiliaryPassenger.isActive() && anchor.isActive() && auxiliaryPassenger.getVehicle() == anchor) {
+				synchronizePassengerViewers(auxiliaryPassenger, anchor);
+			}
 		}
+	}
+
+	private void synchronizePassengerViewers(PassengerEntity passenger, PassengerEntity anchor) {
+		Set<Player> synchronizedViewers = synchronizedPassengerViewers.computeIfAbsent(passenger,
+				_ -> Collections.newSetFromMap(new IdentityHashMap<>()));
+		Set<Player> currentViewers = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<Player> viewersToSynchronize = new ArrayList<>();
+		for (Player viewer : anchor.getViewers()) {
+			if (passenger.isViewer(viewer)) {
+				currentViewers.add(viewer);
+				if (synchronizedViewers.add(viewer)) viewersToSynchronize.add(viewer);
+			}
+		}
+		synchronizedViewers.retainAll(currentViewers);
+		if (viewersToSynchronize.isEmpty()) return;
+
+		SetPassengersPacket packet = new SetPassengersPacket(anchor.getEntityId(),
+				anchor.getPassengers().stream().map(Entity::getEntityId).toList());
+		for (Player viewer : viewersToSynchronize) viewer.sendPacket(packet);
+		passenger.synchronizePositionForViewers();
 	}
 
 	@Override
@@ -184,6 +228,20 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 					.stream().allMatch(debugType -> debugVisibility.getOrDefault(debugType, false));
 		}
 		return debugVisibility.getOrDefault(type, false);
+	}
+
+	@Override
+	public void setDisplayDimensions(float width, float height) {
+		forEachModelDisplay(display -> display.editEntityMeta(AbstractDisplayMeta.class, meta -> {
+			meta.setWidth(width);
+			meta.setHeight(height);
+		}));
+	}
+
+	@Override
+	public void setDisplayViewRange(float viewRange) {
+		forEachModelDisplay(display -> display.editEntityMeta(AbstractDisplayMeta.class,
+				meta -> meta.setViewRange(viewRange)));
 	}
 
 	
@@ -370,6 +428,13 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	    forEachPassenger((passenger) -> action.accept(passenger));
 	}
 
+	private void forEachModelDisplay(Consumer<BDBaseModelEntity> action) {
+		action.accept(entity);
+		for (BDBaseModelEntity part : waitingPassengersList) {
+			if (part instanceof PassengerEntity passenger && passenger.isDisplayPart()) action.accept(part);
+		}
+	}
+
 	private void updateAuxiliaryParts() {
 		if (!entity.isActive()) return;
 		updateAttachmentAnchorPositions();
@@ -402,10 +467,9 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 				hitbox.updateHitbox(size.x(), size.y(), size.z(), size.x());
 			} else if (part.entity() instanceof BDInteractionEntity interaction) {
 				JsonObject data = part.schema().getSourceData();
-				Vec localScale = part.schema().getTransformation().getScaleAsVec();
 				float width = (float) number(data, "width", 1)
-						* (float) Math.max(Math.abs(globalScale.x() * localScale.x()), Math.abs(globalScale.z() * localScale.z()));
-				float height = (float) number(data, "height", 1) * (float) Math.abs(globalScale.y() * localScale.y());
+						* (float) Math.max(Math.abs(globalScale.x()), Math.abs(globalScale.z()));
+				float height = (float) number(data, "height", 1) * (float) Math.abs(globalScale.y());
 				interaction.editEntityMeta(net.minestom.server.entity.metadata.other.InteractionMeta.class, meta -> {
 					meta.setWidth(width);
 					meta.setHeight(height);
@@ -469,11 +533,10 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	private Vec debugSize(AuxiliaryPart part) {
 		if (part.debugType() == DebugEntityType.HITBOX) return hitboxSize(part.schema());
 		JsonObject data = part.schema().getSourceData();
-		Vec scale = part.schema().getTransformation().getScaleAsVec();
 		if (part.debugType() == DebugEntityType.INTERACTION || part.debugType() == DebugEntityType.SEAT) {
 			double width = number(data, "width", 1) * Math.max(
-					Math.abs(globalScale.x() * scale.x()), Math.abs(globalScale.z() * scale.z()));
-			double height = number(data, "height", 1) * Math.abs(globalScale.y() * scale.y());
+					Math.abs(globalScale.x()), Math.abs(globalScale.z()));
+			double height = number(data, "height", 1) * Math.abs(globalScale.y());
 			return new Vec(width, height, width);
 		}
 		return new Vec(0.25);
@@ -509,11 +572,12 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	}
 
 	private Pos auxiliaryAnchorPosition(BDModelEntitySchema schema) {
-		return positionFor(schema).add(0, -0.5, 0);
+		double height = number(schema.getSourceData(), "height", 1) * Math.abs(globalScale.y());
+		return positionFor(schema).add(0, -height * 0.5, 0);
 	}
 
 	private Pos seatPosition(BDModelEntitySchema schema) {
-		return auxiliaryAnchorPosition(schema).add(0, 0.5, 0);
+		return positionFor(schema);
 	}
 
 	private Pos hitboxAnchorPosition(BDModelEntitySchema schema) {

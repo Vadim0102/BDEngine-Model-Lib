@@ -73,6 +73,10 @@ public abstract class ModelBehavior {
 	public boolean areDebugEntitiesVisible(DebugEntityType type) {
 		return false;
 	}
+
+	public abstract void setDisplayDimensions(float width, float height);
+
+	public abstract void setDisplayViewRange(float viewRange);
 	
 	
 	

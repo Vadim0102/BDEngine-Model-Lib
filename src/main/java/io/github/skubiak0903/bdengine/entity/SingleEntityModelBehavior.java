@@ -8,6 +8,7 @@ import io.github.skubiak0903.bdengine.utils.VecUtils;
 import lombok.AccessLevel;
 import lombok.Getter;
 import net.minestom.server.coordinate.Vec;
+import net.minestom.server.entity.metadata.display.AbstractDisplayMeta;
 
 @Getter
 public class SingleEntityModelBehavior extends ModelBehavior {
@@ -39,6 +40,19 @@ public class SingleEntityModelBehavior extends ModelBehavior {
 		this.entity = entity;
 		
 		this.defTransform = entitySchema.getTransformation();
+	}
+
+	@Override
+	public void setDisplayDimensions(float width, float height) {
+		entity.editEntityMeta(AbstractDisplayMeta.class, meta -> {
+			meta.setWidth(width);
+			meta.setHeight(height);
+		});
+	}
+
+	@Override
+	public void setDisplayViewRange(float viewRange) {
+		entity.editEntityMeta(AbstractDisplayMeta.class, meta -> meta.setViewRange(viewRange));
 	}
 	
 	

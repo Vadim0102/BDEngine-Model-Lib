@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,6 +35,9 @@ import io.github.skubiak0903.bdengine.node.BDProject;
  */
 public class BDProjectInterpreter {
 	private static final Logger LOGGER = LoggerFactory.getLogger(BDProjectInterpreter.class);
+	private static final float SPRITE_SCALE_FACTOR = 5.0f;
+	private static final float SPRITE_GLYPH_OFFSET_X = -0.125f;
+	private static final float SPRITE_GLYPH_OFFSET_Y = -0.75f;
 	
 	private static final Gson GSON = new GsonBuilder()
 		    .registerTypeAdapter(BDNode.class, new BDNodeAdapter())
@@ -128,6 +132,16 @@ public class BDProjectInterpreter {
 			localTransform = Transformation.identity();
 		}
 		Transformation currentTransform = parentTransform.compose(localTransform);
+		if (node instanceof BDObject objectNode && objectNode.isSprite) {
+			Matrix4f spriteTransform = currentTransform.getMatrixCopy();
+			Vector3f glyphOffset = spriteTransform.transformDirection(
+					new Vector3f(SPRITE_GLYPH_OFFSET_X, SPRITE_GLYPH_OFFSET_Y, 0));
+			spriteTransform.scale(SPRITE_SCALE_FACTOR);
+			spriteTransform.m30(spriteTransform.m30() + glyphOffset.x);
+			spriteTransform.m31(spriteTransform.m31() + glyphOffset.y);
+			spriteTransform.m32(spriteTransform.m32() + glyphOffset.z);
+			currentTransform = new Transformation(spriteTransform);
+		}
 	    
 	    switch (node) {
 		    case BDProject projectNode: {

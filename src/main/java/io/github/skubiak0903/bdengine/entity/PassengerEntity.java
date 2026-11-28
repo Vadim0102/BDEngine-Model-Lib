@@ -57,10 +57,21 @@ public class PassengerEntity extends BDBaseModelEntity {
 		
 		setAutoViewable(true);
 		setAutoViewEntities(false);
+		if (displayPart) {
+			editEntityMeta(AbstractDisplayMeta.class, meta -> {
+				meta.setWidth(1);
+				meta.setHeight(1);
+				meta.setViewRange(BDModelEntity.DEFAULT_DISPLAY_VIEW_RANGE);
+			});
+		}
 	}
 
 	public boolean isDisplayPart() {
 		return displayPart;
+	}
+
+	void synchronizePositionForViewers() {
+		synchronizePosition();
 	}
 	
 	
@@ -208,20 +219,29 @@ public class PassengerEntity extends BDBaseModelEntity {
 
 	private static void setupText(BDBaseModelEntity entity, BDModelEntitySchema schema) {
 			var source = schema.getSourceData() == null ? new com.google.gson.JsonObject() : schema.getSourceData();
+			var options = source.has("defaultTextState") && source.getAsJsonObject("defaultTextState").has("options")
+					? source.getAsJsonObject("defaultTextState").getAsJsonObject("options")
+					: source.has("options") && source.get("options").isJsonObject()
+							? source.getAsJsonObject("options") : null;
 			if (source.has("isSprite") && source.get("isSprite").getAsBoolean()) {
 				String atlas = source.has("spriteState") && source.getAsJsonObject("spriteState").has("atlas")
 						? source.getAsJsonObject("spriteState").get("atlas").getAsString() : "minecraft:blocks";
 				entity.editEntityMeta(TextDisplayMeta.class, meta -> {
 					meta.setText(Component.object(ObjectContents.sprite(
-							Key.key(atlas), Key.key(schema.getDisplayContent()))));
+							Key.key(atlas), Key.key(schema.getDisplayContent()))).color(TextColor.color(0xFFFFFF)));
+					meta.setAlignment(TextDisplayMeta.Alignment.CENTER);
+					meta.setLineWidth(8);
+					meta.setBackgroundColor(0);
+					meta.setUseDefaultBackground(false);
+					meta.setShadow(false);
+					meta.setSeeThrough(false);
+					if (options != null && options.has("alpha")) {
+						meta.setTextOpacity((byte) Math.round(options.get("alpha").getAsFloat() * 255));
+					}
 				});
 				return;
 			}
 
-			var options = source.has("defaultTextState") && source.getAsJsonObject("defaultTextState").has("options")
-					? source.getAsJsonObject("defaultTextState").getAsJsonObject("options")
-					: source.has("options") && source.get("options").isJsonObject()
-							? source.getAsJsonObject("options") : null;
 			String text = schema.getDisplayContent() == null ? "" : schema.getDisplayContent();
 			Component component = Component.text(text);
 			if (options != null) {

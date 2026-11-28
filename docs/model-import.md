@@ -23,6 +23,8 @@ See [Exporting model JSON](../README.md#exporting-model-json) for CLI arguments.
 
 Supported display node transforms are read from their 16-number `transforms` matrix. Gameplay nodes without that matrix may specify local `x`, `y`, and `z` coordinates. Parent and local transforms are composed before runtime schemas are created.
 
+Sprite objects use BDEngine's 5x sprite-size multiplier and a glyph offset transformed in the sprite's local plane, matching the generated datapack even when the sprite is rotated. Sprite text metadata uses the exporter's 8-pixel line width and transparent background; its alpha option is applied to text opacity. Display width and height are calculated from the display transforms with a one-block margin; view range defaults to `1`. Override the root and all display parts with `model.setDisplayDimensions(width, height)` and `model.setDisplayViewRange(viewRange)`; zero dimensions are allowed. Interaction width and height are taken from the source node (and scaled by model-level scale operations); their vertical anchor is centered using half the interaction height.
+
 ## Source data, names, and tags
 
 The parser deep-copies each node's original JSON into `sourceData`. Runtime entities expose the serialized source using the `bdengine:source` tag. Where present, `objectName` is available as `bdengine:object_name` and as the entity custom name; a primitive or object `tag` is also retained in `bdengine:tag`. Interaction callbacks receive a deep copy of the original node JSON through `interaction.data()`.

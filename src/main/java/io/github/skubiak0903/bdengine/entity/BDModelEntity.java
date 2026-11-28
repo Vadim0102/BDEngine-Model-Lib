@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 
 import io.github.skubiak0903.bdengine.utils.VecUtils;
@@ -13,11 +14,14 @@ import lombok.Getter;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.coordinate.Vec;
 import net.minestom.server.entity.EntityType;
+import net.minestom.server.entity.metadata.display.AbstractDisplayMeta;
 import net.minestom.server.instance.Instance;
 
 @Getter
 public class BDModelEntity extends BDBaseModelEntity {
 	public static final float SLERP_ANGLE = 22.5f;
+	public static final float DISPLAY_CULLING_MARGIN = 1.0f;
+	public static final float DEFAULT_DISPLAY_VIEW_RANGE = 1.0f;
 	
     private final ModelBehavior behavior;
     private volatile Consumer<BDModelInteraction> interactionHandler = interaction -> {};
@@ -48,11 +52,41 @@ public class BDModelEntity extends BDBaseModelEntity {
 		boolean multiPart = schemas.size() > 1 || !isDisplay(schemas.getFirst().getType());
 		EntityType type = multiPart ? EntityType.BLOCK_DISPLAY : schemas.getFirst().getType().getEntityType();
 		super(type);
+		editEntityMeta(AbstractDisplayMeta.class, meta -> {
+			meta.setViewRange(DEFAULT_DISPLAY_VIEW_RANGE);
+		});
 		
 		this.behavior = multiPart ?
 				new MultiEntityModelBehavior(this, schemas, initialScale, initialTranslation) :
 				new SingleEntityModelBehavior(this, schemas.get(0), initialScale, initialTranslation);
+		DisplayDimensions displayDimensions = calculateDisplayDimensions(schemas, initialScale, initialTranslation);
+		behavior.setDisplayDimensions(displayDimensions.width(), displayDimensions.height());
 	}
+
+	private static DisplayDimensions calculateDisplayDimensions(List<BDModelEntitySchema> schemas, Vec scale,
+			Vec translation) {
+		double maxHorizontalExtent = 0;
+		double maxVerticalExtent = 0;
+		for (BDModelEntitySchema schema : schemas) {
+			if (!isDisplay(schema.getType())) continue;
+			Matrix4fc matrix = schema.getTransformation().getMatrix();
+			Vec center = schema.getTransformation().getTranslationAsVec().mul(scale).add(translation);
+			double halfX = 0.5 * (Math.abs(matrix.m00() * scale.x())
+					+ Math.abs(matrix.m10() * scale.y()) + Math.abs(matrix.m20() * scale.z()));
+			double halfY = 0.5 * (Math.abs(matrix.m01() * scale.x())
+					+ Math.abs(matrix.m11() * scale.y()) + Math.abs(matrix.m21() * scale.z()));
+			double halfZ = 0.5 * (Math.abs(matrix.m02() * scale.x())
+					+ Math.abs(matrix.m12() * scale.y()) + Math.abs(matrix.m22() * scale.z()));
+			maxHorizontalExtent = Math.max(maxHorizontalExtent,
+					Math.max(Math.abs(center.x()) + halfX, Math.abs(center.z()) + halfZ));
+			maxVerticalExtent = Math.max(maxVerticalExtent, center.y() + halfY);
+		}
+		double margin = DISPLAY_CULLING_MARGIN;
+		return new DisplayDimensions((float) Math.max(1, maxHorizontalExtent * 2 + margin * 2),
+				(float) Math.max(1, maxVerticalExtent + margin));
+	}
+
+	private record DisplayDimensions(float width, float height) {}
 
 	private static boolean isDisplay(BDModelEntitySchema.DisplayType type) {
 		return type == BDModelEntitySchema.DisplayType.BLOCK
@@ -129,6 +163,30 @@ public class BDModelEntity extends BDBaseModelEntity {
 
 	public void setSeatDismountAllowed(boolean allowed) {
 		this.seatDismountAllowed = allowed;
+	}
+
+	/**
+	 * Overrides the automatically calculated entity width and height used for display culling.
+	 * Zero dimensions are allowed.
+	 */
+	public void setDisplayDimensions(float width, float height) {
+		requireNonNegativeFinite(width, "width");
+		requireNonNegativeFinite(height, "height");
+		behavior.setDisplayDimensions(width, height);
+	}
+
+	/**
+	 * Sets the display view range. Defaults to 1, matching the datapack's default.
+	 */
+	public void setDisplayViewRange(float viewRange) {
+		requireNonNegativeFinite(viewRange, "viewRange");
+		behavior.setDisplayViewRange(viewRange);
+	}
+
+	private static void requireNonNegativeFinite(float value, String name) {
+		if (!Float.isFinite(value) || value < 0) {
+			throw new IllegalArgumentException(name + " must be finite and non-negative");
+		}
 	}
 
 	public boolean isSeatDismountAllowed() {
