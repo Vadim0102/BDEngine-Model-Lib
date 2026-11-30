@@ -52,8 +52,26 @@ public final class BDProjectConverter {
 	}
 
 	public static void convert(Path input, Path output, String projectEntry) throws IOException {
-		java.util.Objects.requireNonNull(input, "input");
 		java.util.Objects.requireNonNull(output, "output");
+		String project = readProject(input, projectEntry);
+		JsonElement parsed = JsonParser.parseString(project);
+		Path parent = output.toAbsolutePath().getParent();
+		if (parent != null) Files.createDirectories(parent);
+		Files.writeString(output, GSON.toJson(parsed) + System.lineSeparator(), StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * Reads and validates a BDEngine project JSON file or PRJ2 {@code .bdengine} container.
+	 */
+	public static String readProject(Path input) throws IOException {
+		return readProject(input, null);
+	}
+
+	/**
+	 * Reads a BDEngine project, selecting an archive entry when the container has multiple projects.
+	 */
+	public static String readProject(Path input, String projectEntry) throws IOException {
+		java.util.Objects.requireNonNull(input, "input");
 		byte[] source = Files.readAllBytes(input);
 		byte[] json;
 		if (startsWith(source, new byte[] { 0x1f, (byte) 0x8b })) {
@@ -74,10 +92,7 @@ public final class BDProjectConverter {
 		if (!containsProject(parsed)) {
 			throw new IOException("The JSON does not contain a BDEngine project (isCollection: true).");
 		}
-
-		Path parent = output.toAbsolutePath().getParent();
-		if (parent != null) Files.createDirectories(parent);
-		Files.writeString(output, GSON.toJson(parsed) + System.lineSeparator(), StandardCharsets.UTF_8);
+		return new String(json, StandardCharsets.UTF_8);
 	}
 
 	private static Path defaultOutput(Path input) {

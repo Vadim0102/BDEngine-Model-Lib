@@ -1,13 +1,16 @@
 package io.github.skubiak0903.bdengine.entity;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import io.github.skubiak0903.bdengine.math.Transformation;
 import io.github.skubiak0903.bdengine.utils.MatrixUtils;
 import io.github.skubiak0903.bdengine.utils.VecUtils;
 import net.minestom.server.MinecraftServer;
@@ -22,6 +25,7 @@ public abstract class ModelBehavior {
 	public static final float ROTATION_EPSILON = 1e-6f;
 	
 	private final List<Task> ongoingRotations = new ArrayList<>();
+	private final IdentityHashMap<BDModelEntitySchema, Transformation> animatedTransforms = new IdentityHashMap<>();
 	
 	protected Vec globalScale 	    = Vec.ONE;
 	protected Vec globalTranslation = Vec.ZERO;
@@ -64,6 +68,16 @@ public abstract class ModelBehavior {
 
 	public void tick() {
 		// do nothing
+	}
+
+	public void applyAnimationTransforms(Map<BDModelEntitySchema, Transformation> transforms, int duration) {
+		animatedTransforms.clear();
+		animatedTransforms.putAll(transforms);
+		globalTransformationDuration = duration;
+	}
+
+	protected Transformation transformationFor(BDModelEntitySchema schema) {
+		return animatedTransforms.getOrDefault(schema, schema.getTransformation());
 	}
 
 	public void setDebugEntitiesVisible(DebugEntityType type, boolean visible) {
@@ -185,6 +199,23 @@ public abstract class ModelBehavior {
             meta.setTransformationInterpolationStartDelta(0);
             
         });
+	}
+
+	protected void applyDisplayTransformation(BDBaseModelEntity entity, Transformation transformation, int duration) {
+		Vec scale = transformation.getScaleAsVec().mul(globalScale);
+		Vec baseTranslation = transformation.getTranslationAsVec().mul(globalScale).add(globalTranslation);
+		Vector3f translation = new Vector3f(VecUtils.pointToJomlVec3(baseTranslation))
+				.sub(pivotPoint).rotate(globalRotation).add(pivotPoint);
+		Quaternionf leftRotation = new Quaternionf(globalRotation)
+				.mul(new Quaternionf(transformation.getLeftRotation())).normalize();
+		entity.editEntityMeta(AbstractDisplayMeta.class, meta -> {
+			meta.setScale(scale);
+			meta.setTranslation(VecUtils.vec3ToMinestomVec(translation));
+			meta.setLeftRotation(MatrixUtils.toArray(leftRotation));
+			meta.setRightRotation(MatrixUtils.toArray(new Quaternionf(transformation.getRightRotation())));
+			meta.setTransformationInterpolationDuration(duration);
+			meta.setTransformationInterpolationStartDelta(0);
+		});
 	}
 	
 	protected void setEntityTranslation(BDBaseModelEntity entity, Vector3f newTranslation, Vector3f defTranslation, int duration) {

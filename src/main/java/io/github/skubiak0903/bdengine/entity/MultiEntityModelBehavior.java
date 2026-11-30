@@ -17,6 +17,7 @@ import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.github.skubiak0903.bdengine.math.Transformation;
 import io.github.skubiak0903.bdengine.utils.VecUtils;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.entity.Entity;
@@ -44,6 +45,8 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	private final java.util.IdentityHashMap<PassengerEntity, Vec> debugDisplaySizes = new java.util.IdentityHashMap<>();
 	private final java.util.IdentityHashMap<PassengerEntity, Boolean> debugDisplayStates = new java.util.IdentityHashMap<>();
 	private final java.util.IdentityHashMap<PassengerEntity, PassengerEntity> passengerAnchors = new java.util.IdentityHashMap<>();
+	private final java.util.IdentityHashMap<PassengerEntity, BDModelEntitySchema> passengerSchemas =
+			new java.util.IdentityHashMap<>();
 	private final Map<PassengerEntity, Set<Player>> synchronizedPassengerViewers =
 			Collections.synchronizedMap(new IdentityHashMap<>());
 	
@@ -71,6 +74,7 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 			BDModelEntity model = entity instanceof BDModelEntity bdModel ? bdModel : null;
 			PassengerEntity passenger = PassengerEntity.createPassengerEntity(model, schema, initialScale, initialTranslation);
 			tempList.add(passenger);
+			passengerSchemas.put(passenger, schema);
 			PassengerEntity attachmentAnchor = null;
 			if (!passenger.isDisplayPart()) {
 				DebugEntityType type = debugType(passenger);
@@ -160,6 +164,19 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 			int interval = Math.max(1, intValue(emitter.getSourceData(), "interval", 20));
 			if (entity.getAliveTicks() % interval == 0) emitParticles(emitter);
 		}
+	}
+
+	@Override
+	public void applyAnimationTransforms(
+			Map<BDModelEntitySchema, Transformation> transforms, int duration) {
+		super.applyAnimationTransforms(transforms, duration);
+		for (var entry : passengerSchemas.entrySet()) {
+			PassengerEntity passenger = entry.getKey();
+			if (passenger.isDisplayPart()) {
+				applyDisplayTransformation(passenger, transformationFor(entry.getValue()), duration);
+			}
+		}
+		updateAuxiliaryParts();
 	}
 
 	private void attachAuxiliaryPassengers() {
@@ -303,10 +320,7 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 		this.globalScale = newScale;
 	    this.globalTransformationDuration = duration; // no need to check if duration is the same
 	    forEachPassenger((passenger) -> {
-        	Vec defScale = passenger.getDefTransform().getScaleAsVec();
-            Vec defTranslation = passenger.getDefTransform().getTranslationAsVec();
-            
-            setEntityScale(passenger, newScale, defScale, defTranslation, duration);
+			applyDisplayTransformation(passenger, transformationFor(schemaFor(passenger)), duration);
 	    });
 		updateAuxiliaryParts();
 	}
@@ -323,9 +337,7 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 		this.globalTranslation = newTranslation;
 		this.globalTransformationDuration = duration;
 		forEachPassenger((passenger) -> {
-            Vec defTranslation = passenger.getDefTransform().getTranslationAsVec();
-
-			setEntityTranslation(passenger, newTranslation, defTranslation, duration);
+			applyDisplayTransformation(passenger, transformationFor(schemaFor(passenger)), duration);
 	    });
 		updateAuxiliaryParts();
 	}
@@ -372,9 +384,10 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	
 	
 	private void setPassengerRotation(PassengerEntity entity, Quaternionf newRotation, int duration) {
-		Vector3f baseTranslation = VecUtils.pointToJomlVec3(entity.getDefTransform().getTranslationAsVec().mul(globalScale).add(globalTranslation));
-		Quaternionf defLeftRot = new Quaternionf(entity.getDefTransform().getLeftRotation());
-		Quaternionf defRightRot = new Quaternionf(entity.getDefTransform().getRightRotation());
+		Transformation transform = transformationFor(schemaFor(entity));
+		Vector3f baseTranslation = VecUtils.pointToJomlVec3(transform.getTranslationAsVec().mul(globalScale).add(globalTranslation));
+		Quaternionf defLeftRot = new Quaternionf(transform.getLeftRotation());
+		Quaternionf defRightRot = new Quaternionf(transform.getRightRotation());
 		
 		setEntityRotation(
 				entity,
@@ -544,7 +557,7 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 
 	private Vec hitboxSize(BDModelEntitySchema schema) {
 		double side = number(schema.getSourceData(), "s", 1);
-		Vec scale = schema.getTransformation().getScaleAsVec();
+		Vec scale = transformationFor(schema).getScaleAsVec();
 		double uniformScale = Math.max(Math.abs(globalScale.x() * scale.x()),
 				Math.max(Math.abs(globalScale.y() * scale.y()), Math.abs(globalScale.z() * scale.z())));
 		double scaledSide = side * uniformScale;
@@ -562,13 +575,19 @@ public class MultiEntityModelBehavior extends ModelBehavior {
 	}
 
 	private Pos positionFor(BDModelEntitySchema schema, Vec localOffset) {
-		Vector3f local = VecUtils.pointToJomlVec3(schema.getTransformation().getTranslationAsVec()
+		Vector3f local = VecUtils.pointToJomlVec3(transformationFor(schema).getTranslationAsVec()
 				.mul(globalScale).add(globalTranslation));
 		local.sub(pivotPoint).rotate(globalRotation).add(pivotPoint);
 		local.add(VecUtils.pointToJomlVec3(localOffset).rotate(globalRotation));
 		Pos rootPosition = entity.getPosition();
 		local.rotateY((float) Math.toRadians(-rootPosition.yaw()));
 		return rootPosition.add(local.x, local.y, local.z);
+	}
+
+	private BDModelEntitySchema schemaFor(PassengerEntity passenger) {
+		BDModelEntitySchema schema = passengerSchemas.get(passenger);
+		if (schema == null) throw new IllegalStateException("Missing schema for display passenger");
+		return schema;
 	}
 
 	private Pos auxiliaryAnchorPosition(BDModelEntitySchema schema) {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,6 +68,18 @@ public class BDModelRegistryTest {
             BDModelRegistry.register("test", TEST_MODEL_JSON);
             
             assertEquals(1, BDModelRegistry.size());
+        }
+
+        @Test
+        @DisplayName("Should replace a model schema")
+        void shouldReplaceRegisteredModel() {
+            BDModelRegistry.register("test", TEST_MODEL_JSON);
+            List<BDModelEntitySchema> replacement = BDProjectInterpreter.getSchemaFromJson(
+                    TEST_MODEL_JSON.replace("spruce_fence_gate", "replacement_block"));
+
+            BDModelRegistry.replace("test", replacement);
+
+            assertSame(replacement.get(0), BDModelRegistry.getSchema("test").get(0));
         }
         
         @Test

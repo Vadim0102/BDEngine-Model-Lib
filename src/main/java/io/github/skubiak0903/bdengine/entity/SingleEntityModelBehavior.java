@@ -17,7 +17,7 @@ public class SingleEntityModelBehavior extends ModelBehavior {
 	@Getter(value = AccessLevel.NONE)
 	private final BDBaseModelEntity entity;	
 	
-	private final Transformation defTransform;
+	private final BDModelEntitySchema schema;
 
 	
 	
@@ -38,8 +38,14 @@ public class SingleEntityModelBehavior extends ModelBehavior {
 		this.globalScale = initialScale;
 		this.globalTranslation = initialTranslation;
 		this.entity = entity;
+		this.schema = entitySchema;
 		
-		this.defTransform = entitySchema.getTransformation();
+	}
+
+	@Override
+	public void applyAnimationTransforms(java.util.Map<BDModelEntitySchema, Transformation> transforms, int duration) {
+		super.applyAnimationTransforms(transforms, duration);
+		applyDisplayTransformation(entity, transformationFor(schema), duration);
 	}
 
 	@Override
@@ -91,7 +97,7 @@ public class SingleEntityModelBehavior extends ModelBehavior {
 		this.globalScale = newScale;
 	    this.globalTransformationDuration = duration; // no need to check if duration is the same
 	    
-        setEntityScale(entity, newScale, defTransform.getScaleAsVec(), defTransform.getTranslationAsVec(), duration);
+		applyDisplayTransformation(entity, transformationFor(schema), duration);
 	}
 	
 	
@@ -106,7 +112,7 @@ public class SingleEntityModelBehavior extends ModelBehavior {
 		this.globalTranslation = newTranslation;
 		this.globalTransformationDuration = duration;
 
-        setEntityTranslation(entity, newTranslation, defTransform.getTranslationAsVec(), duration);
+		applyDisplayTransformation(entity, transformationFor(schema), duration);
 	}
 	
 	
@@ -147,9 +153,10 @@ public class SingleEntityModelBehavior extends ModelBehavior {
 	
 	
 	private void setThisEntityRotation(Quaternionf newRotation, int duration) {
-		Vector3f baseTranslation = VecUtils.pointToJomlVec3(defTransform.getTranslationAsVec().mul(globalScale).add(globalTranslation));
-		Quaternionf defLeftRot = new Quaternionf(defTransform.getLeftRotation());
-		Quaternionf defRightRot = new Quaternionf(defTransform.getRightRotation());
+		Transformation transform = transformationFor(schema);
+		Vector3f baseTranslation = VecUtils.pointToJomlVec3(transform.getTranslationAsVec().mul(globalScale).add(globalTranslation));
+		Quaternionf defLeftRot = new Quaternionf(transform.getLeftRotation());
+		Quaternionf defRightRot = new Quaternionf(transform.getRightRotation());
 		
 		setEntityRotation(
 				entity,

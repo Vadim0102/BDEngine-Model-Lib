@@ -9,8 +9,21 @@ For detailed runtime node support, conversion behavior, and development commands
 
 Text displays and BDEngine sprite objects are supported on Minestom 26.2.
 
-**Currently does NOT support BDEngine animations**
-But you can freely rotate/scale them by using model functions!
+Experimental BDEngine transform-animation support is available for project JSON
+with `animationData` and `listAnim` entries. Playback interpolates position,
+rotation, scale, shear, and `mirrorX` keys; it uses two Minecraft ticks per
+BDEngine timeline unit, matching generated datapacks. Camera, selection,
+command, sound, particle-group, and Bezier-curve tracks are not evaluated.
+BDEngine animation sounds are not played by the library yet.
+
+```java
+model.playAnimation("jumping", true); // loop the named BDEngine animation
+model.stopAnimation();               // freeze at the current pose
+```
+
+`model.getAnimationNames()` lists imported transform animations. This support is
+experimental; use the datapack export for animations requiring unsupported
+tracks, animation sounds, or exact BDEngine curve behavior.
 
 Hitboxes, interaction areas, seats, particles, and markers are imported as
 gameplay objects: hitboxes use invisible Shulkers, interactions use native
@@ -173,8 +186,9 @@ adds a one-block margin. Width is centered on the model's root position, while
 height extends upward from it. Display `view_range` defaults to `1`.
 
 If you change the model's scale or position after creation, or if parts extend
-below the root, adjust the dimensions manually. These settings apply to the
-root and every display part; zero is allowed:
+below the root or move outside the initial bounds during animation, adjust the
+dimensions manually. These settings apply to the root and every display part;
+zero is allowed:
 
 ```java
 model.setDisplayDimensions(12, 10);
@@ -261,6 +275,6 @@ The converter also accepts a plain BDEngine project JSON file as input. Run `gra
 
 ## Local test server
 
-Run `gradlew.bat runTestServer` from the project directory to start a Minestom server on port `25565`. It registers `scene.json` (or a JSON path supplied as the first argument), creates a flat stone platform, spawns the scene at startup, and logs player joins and interaction clicks. Use `/model remove` to remove it and `/model reset` to respawn it at its initial position. Debug auxiliary entities with `/model debug hitbox toggle` (also supports `interaction`, `seat`, `marker`, or `all`; states `on`, `off`, and `toggle`). The server and its code are development-only and are not included in the published JAR.
+Run `gradlew.bat runTestServer` from the project directory to start a Minestom server on port `25565`. It registers `scene.json` by default (or a JSON/`.bdengine` file supplied as the first argument), creates a flat stone platform, spawns the scene at startup, and logs player joins and interaction clicks. Use `/model load <file.json|file.bdengine> [archive-entry.json]` to hotload another scene and `/model reload` to reread the most recently loaded file. Use `/model remove` to remove it and `/model reset` to respawn it at its initial position. Debug auxiliary entities with `/model debug hitbox toggle` (also supports `interaction`, `seat`, `marker`, or `all`; states `on`, `off`, and `toggle`). The server and its code are development-only and are not included in the published JAR.
 
 Debug volumes are rendered as translucent glass block displays at the entity's exact position and dimensions; the real hitbox remains invisible. Shulker hitboxes update their server collision dimensions and client `scale` attribute when the model is transformed.

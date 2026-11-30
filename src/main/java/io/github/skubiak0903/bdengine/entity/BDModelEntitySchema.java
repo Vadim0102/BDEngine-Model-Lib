@@ -1,7 +1,11 @@
 package io.github.skubiak0903.bdengine.entity;
 
-import io.github.skubiak0903.bdengine.math.Transformation;
+import java.util.List;
+import java.util.Map;
+
 import com.google.gson.JsonObject;
+
+import io.github.skubiak0903.bdengine.math.Transformation;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minestom.server.entity.EntityType;
@@ -28,6 +32,14 @@ public class BDModelEntitySchema {
 	private final String headTexture;	// can be null
 	private final String objectName;
 	private final JsonObject sourceData;
+	private final Map<String, List<BDAnimationTransformTrack.Step>> animationTracks;
+
+	public BDModelEntitySchema(DisplayType type, Transformation transformation, int blockLight, int skyLight,
+			float width, float height, String displayContent, String headTexture, String objectName,
+			JsonObject sourceData) {
+		this(type, transformation, blockLight, skyLight, width, height, displayContent, headTexture, objectName,
+				sourceData, Map.of());
+	}
 	
 	
 	/*public Transformation getTransformation() {

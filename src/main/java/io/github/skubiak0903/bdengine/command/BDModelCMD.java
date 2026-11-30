@@ -1,15 +1,23 @@
 package io.github.skubiak0903.bdengine.command;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import io.github.skubiak0903.bdengine.BDProjectConverter;
+import io.github.skubiak0903.bdengine.BDProjectInterpreter;
 import io.github.skubiak0903.bdengine.BDModelRegistry;
 import io.github.skubiak0903.bdengine.entity.BDBaseModelEntity;
 import io.github.skubiak0903.bdengine.entity.DebugEntityType;
 import io.github.skubiak0903.bdengine.entity.BDModelEntity;
+import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema;
 import io.github.skubiak0903.bdengine.utils.VecUtils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -42,6 +50,9 @@ public class BDModelCMD extends Command {
 	private static volatile String lastModelIdentifier;
 	private static volatile Instance lastModelInstance;
 	private static volatile Pos lastModelSpawnPosition;
+	private static volatile Path lastScenePath;
+	private static volatile String lastSceneEntry;
+	private static final String SCENE_MODEL_IDENTIFIER = "scene";
 
 	public static void setSpawnHandler(Consumer<BDModelEntity> handler) {
 		spawnHandler = handler == null ? model -> {} : handler;
@@ -58,6 +69,59 @@ public class BDModelCMD extends Command {
 		lastModelSpawnPosition = position;
 		model.setInstance(instance, position);
 		return model;
+	}
+
+	public static void registerSceneFile(Path file, String projectEntry) throws IOException {
+		Path resolvedFile = resolveSceneFile(file);
+		List<BDModelEntitySchema> schemas = readSceneSchemas(resolvedFile, projectEntry);
+		BDModelRegistry.replace(SCENE_MODEL_IDENTIFIER, schemas);
+		lastScenePath = resolvedFile;
+		lastSceneEntry = projectEntry;
+	}
+
+	private static BDModelEntity hotloadScene(Path file, String projectEntry, Instance instance, Pos position) throws IOException {
+		Path resolvedFile = resolveSceneFile(file);
+		List<BDModelEntitySchema> schemas = readSceneSchemas(resolvedFile, projectEntry);
+		BDModelEntity candidate = new BDModelEntity(schemas);
+		candidate.setInteractionHandler(interaction -> {});
+		spawnHandler.accept(candidate);
+		try {
+			candidate.setInstance(instance, position);
+		} catch (RuntimeException exception) {
+			candidate.remove();
+			throw exception;
+		}
+
+		BDModelRegistry.replace(SCENE_MODEL_IDENTIFIER, schemas);
+		removeCurrentModel();
+		lastModelEntity = candidate;
+		lastModelIdentifier = SCENE_MODEL_IDENTIFIER;
+		lastModelInstance = instance;
+		lastModelSpawnPosition = position;
+		lastScenePath = resolvedFile;
+		lastSceneEntry = projectEntry;
+		return candidate;
+	}
+
+	private static List<BDModelEntitySchema> readSceneSchemas(Path file, String projectEntry) throws IOException {
+		return BDProjectInterpreter.getSchemaFromJson(BDProjectConverter.readProject(file, projectEntry));
+	}
+
+	private static Path resolveSceneFile(Path file) throws IOException {
+		Path root = Path.of("").toRealPath();
+		Path requested = file.isAbsolute() ? file : root.resolve(file);
+		Path resolved = requested.toRealPath();
+		if (!resolved.startsWith(root)) {
+			throw new IOException("Scene files must be inside the server working directory.");
+		}
+		if (!Files.isRegularFile(resolved)) {
+			throw new IOException("Scene file does not exist: " + file);
+		}
+		String name = resolved.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+		if (!name.endsWith(".json") && !name.endsWith(".bdengine")) {
+			throw new IOException("Scene file must have a .json or .bdengine extension.");
+		}
+		return resolved;
 	}
 
 	private static void removeCurrentModel() {
@@ -92,8 +156,11 @@ public class BDModelCMD extends Command {
         
 		addSubcommands(
 				new SpawnSubCommand(),
+				new LoadSubCommand(),
+				new ReloadSubCommand(),
 				new RemoveSubCommand(),
 				new ResetSubCommand(),
+				new AnimationSubCommand(),
 				new DebugVisibilitySubCommand(),
 				new SetViewSubCommand(),
 				new TeleportSubCommand(),
@@ -196,6 +263,64 @@ public class BDModelCMD extends Command {
 		}
 	}
 
+	private static class LoadSubCommand extends LifecycleSubCommand {
+		LoadSubCommand() {
+			super("load", "<file.json|file.bdengine> [archive-entry.json]");
+			var fileArg = ArgumentType.String("file");
+			var entryArg = ArgumentType.String("archive-entry");
+			addLoadSyntax(fileArg, entryArg, true);
+			addLoadSyntax(fileArg, entryArg, false);
+		}
+
+		private void addLoadSyntax(Argument<String> fileArg, Argument<String> entryArg, boolean hasArchiveEntry) {
+			CommandExecutor executor = (sender, context) -> {
+				if (!(sender instanceof Player player)) {
+					sender.sendMessage(Component.text("Only players can use this command.", NamedTextColor.RED));
+					return;
+				}
+				String file = context.get(fileArg);
+				String entry = hasArchiveEntry ? context.get(entryArg) : null;
+				Instance instance = lastModelInstance != null ? lastModelInstance : player.getInstance();
+				Pos position = lastModelSpawnPosition != null
+						? lastModelSpawnPosition
+						: player.getPosition().withView(0, 0);
+				try {
+					hotloadScene(Path.of(file), entry, instance, position);
+					sender.sendMessage(Component.text("Loaded scene from " + lastScenePath
+							+ (lastSceneEntry == null ? "" : " (" + lastSceneEntry + ")") + ".", NamedTextColor.GREEN));
+				} catch (IOException | RuntimeException exception) {
+					sender.sendMessage(Component.text("Could not load scene: " + exception.getMessage(), NamedTextColor.RED));
+				}
+			};
+			if (hasArchiveEntry) addSyntax(executor, fileArg, entryArg);
+			else addSyntax(executor, fileArg);
+		}
+	}
+
+	private static class ReloadSubCommand extends LifecycleSubCommand {
+		ReloadSubCommand() {
+			super("reload", "");
+			addPlayerSyntax((sender, _) -> {
+				if (lastScenePath == null) {
+					sender.sendMessage(Component.text("No scene file has been loaded yet.", NamedTextColor.RED));
+					return;
+				}
+				Instance instance = lastModelInstance != null
+						? lastModelInstance
+						: ((Player) sender).getInstance();
+				Pos position = lastModelSpawnPosition != null
+						? lastModelSpawnPosition
+						: ((Player) sender).getPosition().withView(0, 0);
+				try {
+					hotloadScene(lastScenePath, lastSceneEntry, instance, position);
+					sender.sendMessage(Component.text("Reloaded scene from " + lastScenePath + ".", NamedTextColor.GREEN));
+				} catch (IOException | RuntimeException exception) {
+					sender.sendMessage(Component.text("Could not reload scene: " + exception.getMessage(), NamedTextColor.RED));
+				}
+			});
+		}
+	}
+
 	private static class RemoveSubCommand extends LifecycleSubCommand {
 		RemoveSubCommand() {
 			super("remove", "");
@@ -225,6 +350,47 @@ public class BDModelCMD extends Command {
 				spawnModel(identifier, instance, position);
 				sender.sendMessage(Component.text("Model '%s' reset.".formatted(identifier), NamedTextColor.GREEN));
 			});
+		}
+	}
+
+	private static class AnimationSubCommand extends ModelSub {
+		AnimationSubCommand() {
+			super("animation", "<name|stop|list> [loop]");
+			var nameArg = ArgumentType.String("name");
+			nameArg.setSuggestionCallback((_, _, suggestion) -> {
+				suggestion.addEntry(new SuggestionEntry("list"));
+				suggestion.addEntry(new SuggestionEntry("stop"));
+				if (lastModelEntity != null) {
+					for (String name : lastModelEntity.getAnimationNames()) {
+						suggestion.addEntry(new SuggestionEntry(name));
+					}
+				}
+			});
+			var loopArg = ArgumentType.Boolean("loop").setDefaultValue(false);
+			addSyntax((sender, context) -> {
+				String name = context.get(nameArg);
+				if (name.equalsIgnoreCase("list")) {
+					Set<String> names = lastModelEntity.getAnimationNames();
+					sender.sendMessage(Component.text(names.isEmpty()
+							? "The current model has no imported transform animations."
+							: "Available animations: " + String.join(", ", names), NamedTextColor.GRAY));
+					return;
+				}
+				if (name.equalsIgnoreCase("stop")) {
+					lastModelEntity.stopAnimation();
+					sender.sendMessage(Component.text("Animation stopped at the current pose.", NamedTextColor.GREEN));
+					return;
+				}
+				try {
+					boolean loop = context.get(loopArg);
+					lastModelEntity.playAnimation(name, loop);
+					sender.sendMessage(Component.text("Playing animation '%s'%s."
+							.formatted(name, loop ? " in a loop" : ""), NamedTextColor.GREEN));
+				} catch (IllegalArgumentException exception) {
+					sender.sendMessage(Component.text("Unknown transform animation '%s'. Use /model animation list."
+							.formatted(name), NamedTextColor.RED));
+				}
+			}, nameArg, loopArg);
 		}
 	}
 

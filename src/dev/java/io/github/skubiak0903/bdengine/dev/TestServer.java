@@ -1,7 +1,6 @@
 package io.github.skubiak0903.bdengine.dev;
 
 import io.github.skubiak0903.bdengine.command.BDModelCMD;
-import io.github.skubiak0903.bdengine.BDModelRegistry;
 import net.minestom.server.MinecraftServer;
 import net.minestom.server.coordinate.Pos;
 import net.minestom.server.event.player.AsyncPlayerConfigurationEvent;
@@ -10,7 +9,6 @@ import net.minestom.server.instance.block.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class TestServer {
@@ -22,9 +20,8 @@ public final class TestServer {
 
     public static void main(String[] args) throws Exception {
         Path scenePath = Path.of(args.length == 0 ? "scene.json" : args[0]);
-        if (!Files.isRegularFile(scenePath)) {
-            throw new IllegalArgumentException("Scene JSON not found: " + scenePath.toAbsolutePath());
-        }
+        BDModelCMD.registerSceneFile(scenePath, null);
+        Path resolvedScenePath = scenePath.toRealPath();
 
         MinecraftServer minecraftServer = MinecraftServer.init();
         InstanceContainer instance = MinecraftServer.getInstanceManager().createInstanceContainer();
@@ -35,8 +32,6 @@ public final class TestServer {
             LOGGER.info("Configured {} to spawn in the test scene", event.getPlayer().getUsername());
         });
 
-        String sceneJson = Files.readString(scenePath);
-        BDModelRegistry.register("scene", sceneJson);
         BDModelCMD.setSpawnHandler(model -> model.setInteractionHandler(interaction -> LOGGER.info(
                 "{} interacted with model node {} ({})",
                 interaction.player().getUsername(),
@@ -45,10 +40,10 @@ public final class TestServer {
         )));
 
         minecraftServer.start("0.0.0.0", 25565);
-        LOGGER.info("Test server started on 0.0.0.0:25565; scene registered from {}", scenePath.toAbsolutePath());
+        LOGGER.info("Test server started on 0.0.0.0:25565; scene registered from {}", resolvedScenePath);
         MinecraftServer.getCommandManager().register(new BDModelCMD());
         BDModelCMD.spawnModel("scene", instance, INITIAL_SCENE_POSITION);
-        LOGGER.info("Initial scene spawned at {}; /model remove, /model reset, and /model debug hitbox toggle are available",
+        LOGGER.info("Initial scene spawned at {}; use /model load <file> and /model reload to hotload scenes",
                 INITIAL_SCENE_POSITION);
     }
 }

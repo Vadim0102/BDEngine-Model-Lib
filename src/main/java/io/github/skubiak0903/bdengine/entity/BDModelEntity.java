@@ -1,6 +1,10 @@
 package io.github.skubiak0903.bdengine.entity;
 
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
@@ -9,6 +13,7 @@ import org.joml.Quaternionf;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 
+import io.github.skubiak0903.bdengine.math.Transformation;
 import io.github.skubiak0903.bdengine.utils.VecUtils;
 import lombok.Getter;
 import net.minestom.server.coordinate.Pos;
@@ -24,6 +29,9 @@ public class BDModelEntity extends BDBaseModelEntity {
 	public static final float DEFAULT_DISPLAY_VIEW_RANGE = 1.0f;
 	
     private final ModelBehavior behavior;
+    private final List<BDModelEntitySchema> schemas;
+    private volatile Map<BDModelEntitySchema, Transformation> animationTransforms = Map.of();
+    private Playback playback;
     private volatile Consumer<BDModelInteraction> interactionHandler = interaction -> {};
     private volatile boolean seatDismountAllowed = true;
 	
@@ -46,6 +54,7 @@ public class BDModelEntity extends BDBaseModelEntity {
 		for (BDModelEntitySchema schema : schemas) {
 			if (schema == null) throw new IllegalArgumentException("schemas cannot contain null entries");
 		}
+		this.schemas = List.copyOf(schemas);
 		java.util.Objects.requireNonNull(initialScale, "initialScale");
 		java.util.Objects.requireNonNull(initialTranslation, "initialTranslation");
 
@@ -102,13 +111,121 @@ public class BDModelEntity extends BDBaseModelEntity {
 	@Override
 	public CompletableFuture<Void> setInstance(Instance instance, Pos spawnPosition) {
 		var future = super.setInstance(instance, spawnPosition);
-		return future.thenCompose((_) -> behavior.setInstance(instance, spawnPosition));
+		return future.thenCompose((_) -> behavior.setInstance(instance, spawnPosition))
+				.thenRun(() -> behavior.applyAnimationTransforms(animationTransforms, 0));
 	}
 
 	@Override
 	public void tick(long time) {
+		advanceAnimation();
 		behavior.tick();
 		super.tick(time);
+	}
+
+	/**
+	 * Starts a BDEngine transform animation. Timeline units are played at two Minecraft ticks
+	 * per unit, matching the generated BDEngine datapack. Only transform channels are evaluated.
+	 */
+	public void playAnimation(String name) {
+		playAnimation(name, false);
+	}
+
+	/**
+	 * Starts a BDEngine transform animation, optionally repeating it.
+	 *
+	 * @throws IllegalArgumentException if the model has no transform animation with this name
+	 */
+	public synchronized void playAnimation(String name, boolean loop) {
+		java.util.Objects.requireNonNull(name, "name");
+		double endTime = animationEndTime(name);
+		if (!Double.isFinite(endTime)) {
+			throw new IllegalArgumentException("Unknown BDEngine transform animation: " + name);
+		}
+		long durationTicks = Math.max(0, (long) Math.ceil(endTime * 2));
+		playback = new Playback(name, durationTicks, loop);
+		applyAnimationFrame(name, 0, 0);
+		if (durationTicks == 0) playback = null;
+	}
+
+	/**
+	 * Stops the current animation at its current pose.
+	 */
+	public synchronized void stopAnimation() {
+		playback = null;
+	}
+
+	public synchronized boolean isAnimationPlaying() {
+		return playback != null;
+	}
+
+	/**
+	 * Returns the names of BDEngine animations that contain transform keyframes.
+	 */
+	public Set<String> getAnimationNames() {
+		Set<String> names = new LinkedHashSet<>();
+		for (BDModelEntitySchema schema : schemas) {
+			schema.getAnimationTracks().forEach((name, path) -> {
+				if (path.stream().anyMatch(step -> step.track() != null)) names.add(name);
+			});
+		}
+		return Set.copyOf(names);
+	}
+
+	private synchronized void advanceAnimation() {
+		if (playback == null) return;
+		playback.elapsedTicks++;
+		if ((playback.elapsedTicks & 1) != 0) return;
+		if (playback.elapsedTicks >= playback.durationTicks) {
+			if (playback.loop) {
+				String name = playback.name;
+				playback.elapsedTicks = 0;
+				applyAnimationFrame(name, 0, 2);
+			} else {
+				applyAnimationFrame(playback.name, playback.durationTicks / 2.0, 2);
+				playback = null;
+			}
+			return;
+		}
+		applyAnimationFrame(playback.name, playback.elapsedTicks / 2.0, 2);
+	}
+
+	private double animationEndTime(String name) {
+		double endTime = Double.NEGATIVE_INFINITY;
+		for (BDModelEntitySchema schema : schemas) {
+			List<BDAnimationTransformTrack.Step> path = schema.getAnimationTracks().get(name);
+			if (path == null) continue;
+			for (var step : path) {
+				if (step.track() != null) endTime = Math.max(endTime, step.track().endTime());
+			}
+		}
+		return endTime;
+	}
+
+	private void applyAnimationFrame(String name, double time, int interpolationDuration) {
+		IdentityHashMap<BDModelEntitySchema, Transformation> transforms = new IdentityHashMap<>();
+		for (BDModelEntitySchema schema : schemas) {
+			List<io.github.skubiak0903.bdengine.entity.BDAnimationTransformTrack.Step> path =
+					schema.getAnimationTracks().get(name);
+			if (path == null) continue;
+			var transformation = Transformation.identity();
+			for (var step : path) transformation = transformation.compose(step.sample(time));
+			transforms.put(schema, transformation);
+		}
+		animationTransforms = Map.copyOf(transforms);
+		behavior.applyAnimationTransforms(animationTransforms, interpolationDuration);
+	}
+
+	private static final class Playback {
+		private final String name;
+		private final long durationTicks;
+		private final boolean loop;
+		private long elapsedTicks;
+
+		private Playback(String name, long durationTicks, boolean loop) {
+			this.name = name;
+			this.durationTicks = durationTicks;
+			this.loop = loop;
+		}
 	}
 	
 	@Override

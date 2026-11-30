@@ -32,6 +32,7 @@ class BDProjectConverterTest {
 
 		BDProjectConverter.convert(input, output);
 
+		assertEquals(project, BDProjectConverter.readProject(input));
 		assertEquals(JsonParser.parseString(project),
 				JsonParser.parseString(Files.readString(output, StandardCharsets.UTF_8)));
 	}
@@ -50,8 +51,21 @@ class BDProjectConverterTest {
 
 		BDProjectConverter.convert(input, output, "second.json");
 
+		assertEquals(JsonParser.parseString(second),
+				JsonParser.parseString(BDProjectConverter.readProject(input, "second.json")));
 		assertEquals("Second", JsonParser.parseString(Files.readString(output))
 				.getAsJsonObject().get("name").getAsString());
+	}
+
+	@Test
+	void readsPlainProjectJsonWithoutRewritingIt() throws Exception {
+		String project = """
+				{"isCollection":true,"name":"Plain","children":[]}
+				""";
+		Path input = tempDir.resolve("scene.json");
+		Files.writeString(input, project, StandardCharsets.UTF_8);
+
+		assertEquals(project, BDProjectConverter.readProject(input));
 	}
 
 	private static void writePrj2(Path output, String... nameAndJson) throws Exception {

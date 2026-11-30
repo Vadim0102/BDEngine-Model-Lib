@@ -50,4 +50,29 @@ Emitters run every 20 ticks by default. `interval` sets the tick interval and is
 
 ## Current limitation
 
-BDEngine animations are not imported. Models can still be transformed through the library's scale, translation, rotation, pivot, and teleport APIs.
+Transform animations are imported experimentally from each node's
+`animationData.clips[id].channels.transform.keys` track and associated with the
+project's `listAnim` name. Position, Euler rotation, scale, shear, and `mirrorX`
+are evaluated with linear interpolation through the node hierarchy. Animated
+collections honor BDEngine's `pivotCustom` and parent-pivot offsets so nested
+parts stay attached while their parent rotates. Projects with nested
+`channels` key records reconstruct animated defaults from `defaultTransform`;
+legacy direct-channel projects retain their matrix-based pivot adjustment.
+Animation tracks apply each frame's delta from the first key onto the imported
+default pose, avoiding a start jump. Legacy direct-channel keys preserve the
+custom-pivot offset already baked into the static transform; nested `channels`
+keys retain their pivot-relative animation transform. This also covers nodes
+with empty transform tracks. Shear
+angles (`xy`, `xz`, `yz`) are converted to matrix factors with tangent, matching
+BDEngine's exported transforms. One BDEngine
+timeline unit maps to two Minecraft ticks, matching the generated datapack
+frame cadence. `BDModelEntity.playAnimation(name)` plays once;
+`playAnimation(name, true)` loops; `stopAnimation()` freezes the current pose.
+`getAnimationNames()` lists clips with transform keys.
+Because animation motion can extend beyond the model's initial bounds, use
+`setDisplayDimensions(width, height)` if an animated model is culled.
+
+Camera, selection, command, particle-group, and sound tracks are not
+interpreted; in particular, animation sounds do not play. Bezier/easing curves
+are not evaluated, so motion can differ from the BDEngine editor/datapack. For
+those features or exact exported behavior, use the generated datapack instead.

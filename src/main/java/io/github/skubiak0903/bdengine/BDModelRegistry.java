@@ -53,11 +53,25 @@ public class BDModelRegistry {
 	    if (schema.stream().anyMatch(java.util.Objects::isNull)) {
 	    	throw new IllegalArgumentException("BDModelEntitySchema list cannot contain null entries");
 	    }
+
 		var previous = MODEL_REGISTRY.putIfAbsent(identifier,  Collections.unmodifiableList(new ArrayList<>(schema)));
 		
 		if (previous != null) {
 			LOGGER.warn("Model with identifier '{}' already registered, skipping", identifier);
 		}
+	}
+
+	/**
+	 * Replaces the schema for an identifier. Intended for development-time model reloads.
+	 */
+	public static void replace(String identifier, List<BDModelEntitySchema> schema) {
+		if (identifier == null || identifier.trim().isEmpty()) throw new IllegalArgumentException("Identifier cannot be null or empty");
+		if (schema == null) throw new IllegalArgumentException("BDModelEntitySchema list cannot be null");
+		if (schema.isEmpty()) throw new IllegalArgumentException("BDModelEntitySchema list cannot be empty");
+		if (schema.stream().anyMatch(java.util.Objects::isNull)) {
+			throw new IllegalArgumentException("BDModelEntitySchema list cannot contain null entries");
+		}
+		MODEL_REGISTRY.put(identifier, Collections.unmodifiableList(new ArrayList<>(schema)));
 	}
 	
 	

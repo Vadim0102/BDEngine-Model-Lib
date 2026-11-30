@@ -3,7 +3,9 @@ package io.github.skubiak0903.bdengine;
 import java.io.StringReader;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,6 +24,7 @@ import com.google.gson.stream.JsonToken;
 
 import io.github.skubiak0903.bdengine.entity.BDModelEntity;
 import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema;
+import io.github.skubiak0903.bdengine.entity.BDAnimationTransformTrack;
 import io.github.skubiak0903.bdengine.entity.BDModelEntitySchema.DisplayType;
 import io.github.skubiak0903.bdengine.exception.InterpretationException;
 import io.github.skubiak0903.bdengine.math.Transformation;
@@ -82,8 +85,19 @@ public class BDProjectInterpreter {
 					
 		// use just first object. Idk how it looks with more project in a file, but the object is contained in array
 		BDProject project = projectList.get(0);
-		
-		return processNode(project, Transformation.identity());
+		Map<String, String> animationNames = new LinkedHashMap<>();
+		if (project.listAnim != null) {
+			for (BDProject.BDAnim animation : project.listAnim) {
+				if (animation.name != null && !animation.name.isBlank()) {
+					animationNames.put(Integer.toString(animation.id), animation.name);
+				}
+			}
+		}
+		collectAnimationNames(project, animationNames);
+		boolean nestedAnimationChannels = hasNestedAnimationChannels(project);
+
+		return processNode(project, Transformation.identity(), Map.of(), new Vector3f(), animationNames,
+				nestedAnimationChannels);
 	}
 	
 	
@@ -112,7 +126,9 @@ public class BDProjectInterpreter {
 	}
 	
 	
-	private static List<BDModelEntitySchema> processNode(BDNode node, Transformation parentTransform) {
+	private static List<BDModelEntitySchema> processNode(BDNode node, Transformation parentTransform,
+			Map<String, List<BDAnimationTransformTrack.Step>> parentAnimationTracks,
+			Vector3f parentPivot, Map<String, String> animationNames, boolean nestedAnimationChannels) {
 		List<BDModelEntitySchema> schemas = new ArrayList<>();
 		if (node instanceof BDObject objectNode && !isSupportedNode(objectNode)) {
 			LOGGER.warn("Skipping unsupported BDEngine node '{}'. Its source JSON remains available in the project file.",
@@ -131,7 +147,16 @@ public class BDProjectInterpreter {
 		} else {
 			localTransform = Transformation.identity();
 		}
-		Transformation currentTransform = parentTransform.compose(localTransform);
+		Transformation animationDefaultTransform = localTransform;
+		if (!animationNames.isEmpty() && hasAnimationData(node)) {
+			animationDefaultTransform = applyAnimationPivot(
+					localTransform, node, parentPivot, nestedAnimationChannels);
+		}
+		Transformation currentTransform = parentTransform.compose(animationDefaultTransform);
+		Map<String, List<BDAnimationTransformTrack.Step>> currentAnimationTracks =
+				appendAnimationTracks(parentAnimationTracks, node,
+						animationDefaultTransform, parentPivot, animationNames);
+		Vector3f currentPivot = pivot(node.sourceData);
 		if (node instanceof BDObject objectNode && objectNode.isSprite) {
 			Matrix4f spriteTransform = currentTransform.getMatrixCopy();
 			Vector3f glyphOffset = spriteTransform.transformDirection(
@@ -143,29 +168,29 @@ public class BDProjectInterpreter {
 			currentTransform = new Transformation(spriteTransform);
 		}
 	    
-	    switch (node) {
-		    case BDProject projectNode: {
-			    // recursive child processing
-		    	for (BDNode child : projectNode.children) {
-		    		var childSchema = processNode(child, currentTransform);
-		    		schemas.addAll(childSchema);
-		    	}
-		    	break;
-		    }
+		switch (node) {
+			case BDProject projectNode: {
+				for (BDNode child : projectNode.children) {
+					var childSchema = processNode(child, currentTransform, currentAnimationTracks,
+							currentPivot, animationNames, nestedAnimationChannels);
+					schemas.addAll(childSchema);
+				}
+				break;
+			}
 			case BDObject objectNode: {
-				var schema = convertObjectToSchema(objectNode, currentTransform);
+				var schema = convertObjectToSchema(objectNode, currentTransform, currentAnimationTracks);
 				if (schema != null) schemas.add(schema);
-				
 				return schemas;
 			}
 			default:
 				throw new AssertionError("Unreachable");
-	    }
+		}
 	    
 	    return schemas;
 	}
 	
-	private static BDModelEntitySchema convertObjectToSchema(BDObject node, Transformation transformation) {		
+	private static BDModelEntitySchema convertObjectToSchema(BDObject node, Transformation transformation,
+			Map<String, List<BDAnimationTransformTrack.Step>> animationTracks) {
         String nbt = node.nbt != null ? node.nbt : "";
         float width  = Float.valueOf(getNbtValue(nbt, "width", "1.0f"));
         float height = Float.valueOf(getNbtValue(nbt, "height", "1.0f"));
@@ -223,8 +248,95 @@ public class BDProjectInterpreter {
         		type, 
         		transformation,
         		brightnessBlock, brightnessSky, width, height,
-				node.isTextDisplay ? nbt : node.name, headTexture, node.objectName, sourceData);
+				node.isTextDisplay ? nbt : node.name, headTexture, node.objectName, sourceData, animationTracks);
   	}
+
+	private static Map<String, List<BDAnimationTransformTrack.Step>> appendAnimationTracks(
+			Map<String, List<BDAnimationTransformTrack.Step>> parentTracks, BDNode node,
+			Transformation animationDefaultTransform,
+			Vector3f parentPivot, Map<String, String> animationNames) {
+		Map<String, List<BDAnimationTransformTrack.Step>> result = new LinkedHashMap<>();
+		for (Map.Entry<String, String> animation : animationNames.entrySet()) {
+			List<BDAnimationTransformTrack.Step> path = new ArrayList<>(
+					parentTracks.getOrDefault(animation.getValue(), List.of()));
+			BDAnimationTransformTrack track = node.sourceData != null
+					&& node.sourceData.has("animationData")
+					&& node.sourceData.get("animationData").isJsonObject()
+					? BDAnimationTransformTrack.from(node.sourceData.getAsJsonObject("animationData"),
+							animation.getKey(), animationDefaultTransform, node.sourceData, parentPivot) : null;
+			path.add(new BDAnimationTransformTrack.Step(animationDefaultTransform, track));
+			result.put(animation.getValue(), List.copyOf(path));
+		}
+		return Map.copyOf(result);
+	}
+
+	private static boolean hasAnimationData(BDNode node) {
+		return node.sourceData != null && node.sourceData.has("animationData")
+				&& node.sourceData.get("animationData").isJsonObject();
+	}
+
+	private static Transformation applyAnimationPivot(
+			Transformation localTransform, BDNode node, Vector3f parentPivot,
+			boolean nestedAnimationChannels) {
+		return BDAnimationTransformTrack.fromDefaultTransform(
+				localTransform, node.sourceData, parentPivot, nestedAnimationChannels);
+	}
+
+	private static boolean hasNestedAnimationChannels(BDNode node) {
+		if (node.sourceData != null && node.sourceData.has("animationData")
+				&& node.sourceData.get("animationData").isJsonObject()) {
+			JsonObject animationData = node.sourceData.getAsJsonObject("animationData");
+			if (animationData.has("clips") && animationData.get("clips").isJsonObject()) {
+				for (var clipElement : animationData.getAsJsonObject("clips").entrySet()) {
+					if (!clipElement.getValue().isJsonObject()) continue;
+					JsonObject clip = clipElement.getValue().getAsJsonObject();
+					if (!clip.has("channels") || !clip.get("channels").isJsonObject()) continue;
+					JsonObject channels = clip.getAsJsonObject("channels");
+					if (!channels.has("transform") || !channels.get("transform").isJsonObject()) continue;
+					JsonObject transform = channels.getAsJsonObject("transform");
+					if (!transform.has("keys") || !transform.get("keys").isJsonArray()) continue;
+					for (var key : transform.getAsJsonArray("keys")) {
+						if (key.isJsonObject() && key.getAsJsonObject().has("channels")
+								&& key.getAsJsonObject().get("channels").isJsonObject()) return true;
+					}
+				}
+			}
+		}
+		if (node instanceof BDProject project && project.children != null) {
+			for (BDNode child : project.children) {
+				if (hasNestedAnimationChannels(child)) return true;
+			}
+		}
+		return false;
+	}
+
+	private static Vector3f pivot(JsonObject sourceData) {
+		if (sourceData == null || !sourceData.has("pivotCustom")
+				|| !sourceData.get("pivotCustom").isJsonArray()) return new Vector3f();
+		var values = sourceData.getAsJsonArray("pivotCustom");
+		if (values.size() < 3) return new Vector3f();
+		try {
+			return new Vector3f(values.get(0).getAsFloat(), values.get(1).getAsFloat(), values.get(2).getAsFloat());
+		} catch (RuntimeException exception) {
+			LOGGER.warn("Ignoring invalid pivotCustom in BDEngine node");
+			return new Vector3f();
+		}
+	}
+
+	private static void collectAnimationNames(BDNode node, Map<String, String> animationNames) {
+		if (node.sourceData != null && node.sourceData.has("animationData")
+				&& node.sourceData.get("animationData").isJsonObject()) {
+			JsonObject animationData = node.sourceData.getAsJsonObject("animationData");
+			if (animationData.has("clips") && animationData.get("clips").isJsonObject()) {
+				for (String clipId : animationData.getAsJsonObject("clips").keySet()) {
+					animationNames.putIfAbsent(clipId, clipId);
+				}
+			}
+		}
+		if (node instanceof BDProject project && project.children != null) {
+			for (BDNode child : project.children) collectAnimationNames(child, animationNames);
+		}
+	}
 
 	private static boolean isSupportedNode(BDObject node) {
 		return node.isBlockDisplay || node.isItemDisplay || node.isTextDisplay
