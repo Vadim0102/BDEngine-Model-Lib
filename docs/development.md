@@ -21,6 +21,18 @@ The server creates a flat stone platform and spawns the scene at a fixed initial
 
 To try the sample animated scene, start the server with `.\gradlew.bat runTestServer` and run `/model load s.json`, then `/model animation list` and `/model animation jumping`. You can also pass the path at startup; a Minecraft client is required only to view the debug server.
 
+The `/model debug` command includes scene-node editing for the currently loaded
+file-backed scene (load it with `/model load` first): `nodes`; `move`, `set_translation`,
+`rotate`, `set_rotation`, `scale`, `set_scale`, `shear`, and `pivot`; `rename`,
+`field`, and `remove_field`; `add_block`, `add_group`, `add_object`, and `add_node`;
+`set_type`, `replace_block`, `replace_node`, `remove_node`; and `save`. `add_object`
+creates block, item, text, sprite, interaction, hitbox, particle, or marker nodes
+with type-appropriate defaults. Selectors match `objectName` or `name`, preserving
+block/item render IDs when renaming. Edits rebuild and respawn the scene immediately.
+Transform commands accept optional `local` or `world` axes (default `local`); custom
+pivots are stored as `pivotCustom`. `add_node` and `replace_node` take a compact JSON
+object. `save` writes the edited JSON beneath the server working directory.
+
 `TestServer` and the `dev` source set are development-only. They are not included in the published library JAR.
 
 ## Runtime structure

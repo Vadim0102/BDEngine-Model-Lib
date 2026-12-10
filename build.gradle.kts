@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.github.Skubiak0903"
-version = "0.3.0"
+version = "0.4.0"
 
 dependencies {
     implementation("net.minestom:minestom:2026.10.07-26.2")

@@ -141,6 +141,62 @@ public class CustomModelEntity extends BDModelEntity {
 
 # Model Operations
 
+## Editing project nodes by code
+
+Use `BDModelEditor` to edit BDEngine project JSON before interpretation or registration.
+Edits apply to any supported object node—not just blocks—including item/text displays,
+sprites, interactions, hitboxes, particle emitters, and markers. Groups can also be
+transformed or used as parents when adding nodes. Selectors match either `objectName`
+or `name`; this lets you select an item or block by its editor name without changing
+the render content ID.
+
+```java
+BDModelEditor editor = BDModelEditor.fromJson(modelJson);
+
+editor.edit("minecraft:stone", block -> block
+    .setPivot(0.5, 0.5, 0.5)
+    .translate(2, 0, 0, BDModelAxis.WORLD)
+    .rotateDegrees(0, 45, 0, BDModelAxis.LOCAL)
+    .scale(2, 1, 1)
+    .shear(0.1, 0, 0));
+
+editor.edit("Armor", group -> group
+    .setRotationDegrees(0, 90, 0)
+    .setScale(1.5, 1.5, 1.5));
+
+editor.addTo("Armor", """
+  {"isBlockDisplay":true,"name":"minecraft:glass",
+   "transforms":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}
+  """);
+
+editor.replace("minecraft:dirt", JsonParser.parseString("""
+  {"isBlockDisplay":true,"name":"minecraft:stone",
+   "transforms":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}
+  """).getAsJsonObject());
+
+editor.remove("minecraft:sand");
+
+BDModelEntity model = editor.toEntity();
+editor.register("edited_model");
+```
+
+Use the typed factory for new nodes; sprite nodes are represented as text displays
+with the sprite flag and atlas data, while interaction nodes receive default size:
+
+```java
+editor.addTo("Armor", BDModelEditor.createNode(BDModelNodeType.SPRITE,
+    "icon", "minecraft:gui/sprites/example"));
+editor.edit("weapon", node -> node
+    .setType(BDModelNodeType.ITEM)
+    .setField("name", "minecraft:diamond_sword"));
+```
+
+`BDModelNodeType` supports `BLOCK`, `ITEM`, `TEXT`, `SPRITE`, `INTERACTION`,
+`HITBOX`, `PARTICLE`, and `MARKER`. `setType` changes node type flags while keeping
+other source fields; adjust type-specific fields such as `name`, `spriteState`,
+`width`, or `height` as needed. `add`, `addTo`, `replace`, and `remove` operate on
+the project tree; unrecognized source fields are retained unless explicitly edited.
+
 ## Translation
 
 Applies translation to an entity. Useful in animation when you don't want to change entity position. Because Minecraft client only renders entity that are on the screen, we recommend using it with small translations (max 10 blocks), because with larger translations entity can sometimes disappear/not render on the client side, which may cause flickering. For large entity offsets, just use teleportation, which also allows for smooth interpolation. 
@@ -276,5 +332,23 @@ The converter also accepts a plain BDEngine project JSON file as input. Run `gra
 ## Local test server
 
 Run `gradlew.bat runTestServer` from the project directory to start a Minestom server on port `25565`. It registers `scene.json` by default (or a JSON/`.bdengine` file supplied as the first argument), creates a flat stone platform, spawns the scene at startup, and logs player joins and interaction clicks. Use `/model load <file.json|file.bdengine> [archive-entry.json]` to hotload another scene and `/model reload` to reread the most recently loaded file. Use `/model remove` to remove it and `/model reset` to respawn it at its initial position. Debug auxiliary entities with `/model debug hitbox toggle` (also supports `interaction`, `seat`, `marker`, or `all`; states `on`, `off`, and `toggle`). The server and its code are development-only and are not included in the published JAR.
+
+The test server also supports editing the loaded scene under `/model debug`: `nodes`,
+`move`, `set_translation`, `rotate`, `set_rotation`, `scale`, `set_scale`, `shear`,
+`pivot`, `rename`, `field`, `remove_field`, `add_block`, `add_group`, `add_node`,
+`add_object`, `set_type`, `replace_block`, `replace_node`, `remove_node`, and `save`.
+For example, `/model debug rotate armor 0 45 0 world` rotates a named node in world
+axes, while `/model debug add_block armor minecraft:glass trim` adds a block to a
+group. `add_object armor sprite icon minecraft:gui/sprites/...` creates typed nodes;
+`add_object` supports block, item, text, sprite, interaction, hitbox, particle, and
+marker. For blocks and items, the optional content is the block/item resource ID;
+for sprites it is the sprite key; for text it is the displayed text; and for
+particles it is the particle key. `set_type` changes an existing node's type flags.
+`add_node` and
+`replace_node` accept compact JSON objects for full custom data. Node selectors
+match `objectName` or `name`, so item/block render IDs remain unchanged when using
+`rename`. Transform axes default to `local`; `/model debug save edited.json` writes
+the edited project under the server working directory. Changes rebuild and respawn
+the current file-backed scene immediately.
 
 Debug volumes are rendered as translucent glass block displays at the entity's exact position and dimensions; the real hitbox remains invisible. Shulker hitboxes update their server collision dimensions and client `scale` attribute when the model is transformed.

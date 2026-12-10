@@ -23,11 +23,34 @@ See [Exporting model JSON](../README.md#exporting-model-json) for CLI arguments.
 
 Supported display node transforms are read from their 16-number `transforms` matrix. Gameplay nodes without that matrix may specify local `x`, `y`, and `z` coordinates. Parent and local transforms are composed before runtime schemas are created.
 
+The same transform matrix is used by block, item, text, and sprite displays and by
+interaction, hitbox, particle, and marker nodes that include `transforms`. The
+`BDModelEditor` API can edit the source project tree before interpretation, including
+these node types and collection/group transforms. Transform edits preserve unrelated
+source fields; edits to groups affect descendants through normal parent/local
+transform composition. `BDModelNodeType.SPRITE` is encoded as `isTextDisplay` plus
+`isSprite`, with `spriteState` holding the atlas and sprite key. Interactions and
+other gameplay nodes keep their type-specific source properties (for example
+interaction `width`, `height`, and `seat`, or particle emitter fields).
+
+Use `BDModelEditor.createNode(type, objectName, content)` to create a node with
+type-appropriate defaults, then adjust its source fields as needed. For block and
+item nodes, `content` is the resource ID; for text, it is the displayed string; for
+sprites, the sprite key; and for particles, the particle key. `BDModelEditor` edits
+the project JSON, not an already spawned entity: interpret the edited JSON to build
+new schemas/model instances. The development server's `/model debug` editor performs
+that rebuild-and-respawn step automatically for its loaded file-backed scene.
+
 Sprite objects use BDEngine's 5x sprite-size multiplier and a glyph offset transformed in the sprite's local plane, matching the generated datapack even when the sprite is rotated. Sprite text metadata uses the exporter's 8-pixel line width and transparent background; its alpha option is applied to text opacity. Display width and height are calculated from the display transforms with a one-block margin; view range defaults to `1`. Override the root and all display parts with `model.setDisplayDimensions(width, height)` and `model.setDisplayViewRange(viewRange)`; zero dimensions are allowed. Interaction width and height are taken from the source node (and scaled by model-level scale operations); their vertical anchor is centered using half the interaction height.
 
 ## Source data, names, and tags
 
 The parser deep-copies each node's original JSON into `sourceData`. Runtime entities expose the serialized source using the `bdengine:source` tag. Where present, `objectName` is available as `bdengine:object_name` and as the entity custom name; a primitive or object `tag` is also retained in `bdengine:tag`. Interaction callbacks receive a deep copy of the original node JSON through `interaction.data()`.
+
+The editor uses `objectName` and `name` as selectors but does not equate render
+content with the editor node name: block/item resource IDs and text/sprite content
+are kept in their corresponding fields. Renaming a node whose `objectName` is set
+changes that editor-facing name and preserves the rendered content.
 
 The JSON converter preserves the original selected project data rather than serializing runtime schemas. Use converted JSON when you need fields, editor data, names, UUIDs, or tags that do not have a runtime interpretation.
 
